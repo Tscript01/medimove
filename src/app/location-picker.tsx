@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons'
 import * as Location from 'expo-location'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { RoleGate } from '@/components/RoleGate'
-import { MapCanvas, type MapCoordinate, type MapMarker } from '@/components/MapCanvas'
+import type { MapCoordinate, MapMarker } from '@/components/MapCanvas'
+import { MapPanel } from '@/components/MapPanel'
 import {
   AppHeader,
   AppInput,
@@ -35,8 +36,11 @@ function coordinatesLabel(latitude: number, longitude: number): string {
 function LocationPickerContent() {
   const navigation = useSafeNavigation()
   const t = useAppTheme()
+  const { height: windowHeight } = useWindowDimensions()
   const storedPickup = useLocationStore((state) => state.pickup)
   const setPickup = useLocationStore((state) => state.setPickup)
+  // Half the screen or more: the map is how people recognise where they are.
+  const mapHeight = Math.min(560, Math.max(300, Math.round(windowHeight * 0.52)))
 
   const [latitude, setLatitude] = useState(storedPickup ? String(storedPickup.lat) : '')
   const [longitude, setLongitude] = useState(storedPickup ? String(storedPickup.lng) : '')
@@ -328,6 +332,20 @@ function LocationPickerContent() {
           tone="info"
         />
 
+        <View style={styles.mapWrap}>
+          <MapPanel
+            title="Set pickup"
+            markers={markers}
+            height={mapHeight}
+            caption={draft ? 'Selected pickup · confirm below' : 'Tap the map to drop a pin'}
+            onPick={(coordinate) => void pickOnMap(coordinate)}
+            accessibilityLabel="Tap the map to move the pickup pin"
+          />
+          <AppText variant="caption" color="textMuted">
+            Tap anywhere on the map to move the pin. Nearby streets and landmarks help you check the spot.
+          </AppText>
+        </View>
+
         <View style={styles.section}>
           <Card style={styles.card}>
             <AppInput
@@ -336,7 +354,6 @@ function LocationPickerContent() {
               value={query}
               onChangeText={handleQueryChange}
               placeholder="Street, building, landmark or area"
-              autoFocus={!storedPickup}
               returnKeyType="search"
               autoCorrect
               autoCapitalize="sentences"
@@ -427,16 +444,6 @@ function LocationPickerContent() {
           accessibilityLabel="Use my current location as pickup"
         />
 
-        <View style={styles.mapWrap}>
-          <MapCanvas
-            markers={markers}
-            height={190}
-            caption={draft ? 'SELECTED PICKUP · confirm to use' : 'DROP A PIN OR USE GPS'}
-            onPick={(coordinate) => void pickOnMap(coordinate)}
-            accessibilityLabel="Tap the map to move the pickup pin"
-          />
-        </View>
-
         <View style={styles.section}>
           <SectionHeader title="Pin and meeting point" subtitle="Refine the selected address or describe where to meet." />
           <Card style={styles.card}>
@@ -519,7 +526,7 @@ const styles = StyleSheet.create({
   content: { gap: 12 },
   section: { gap: 10 },
   card: { gap: 12 },
-  mapWrap: { marginVertical: 2 },
+  mapWrap: { marginVertical: 2, gap: 6 },
   searchAdornment: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   clearButton: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   coords: { flexDirection: 'row', gap: 10 },

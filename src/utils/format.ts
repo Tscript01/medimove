@@ -56,6 +56,18 @@ export function formatDateTime(iso: string | null | undefined): string {
   return `${formatDate(iso)}, ${hh}:${mm}`
 }
 
+/**
+ * Seconds left until a server-supplied timestamp. Returns null when the
+ * timestamp is missing or invalid. This only drives a visual countdown — the
+ * backend's `isLive` flag still decides whether an offer can be acted on.
+ */
+export function secondsUntil(iso: string | null | undefined, now: number = Date.now()): number | null {
+  if (!iso) return null
+  const target = new Date(iso).getTime()
+  if (!Number.isFinite(target)) return null
+  return Math.max(0, Math.ceil((target - now) / 1000))
+}
+
 /** Human distance, e.g. `1.2 km` or `450 m`. */
 export function formatDistance(km: number | null | undefined): string {
   if (km == null || !Number.isFinite(km)) return '—'
@@ -87,16 +99,16 @@ export interface StatusMeta {
 }
 
 const BOOKING_STATUS: Record<BookingStatus, StatusMeta> = {
-  REQUESTED: { label: 'Request submitted', tone: 'info', icon: 'send-outline' },
-  OFFERED: { label: 'Finding an ambulance', tone: 'info', icon: 'search-outline' },
-  ACCEPTED: { label: 'Ambulance assigned', tone: 'primary', icon: 'checkmark-circle-outline' },
-  EN_ROUTE: { label: 'Heading to pickup', tone: 'primary', icon: 'navigate-outline' },
-  ARRIVED: { label: 'Ambulance arrived', tone: 'warning', icon: 'location-outline' },
-  PATIENT_ON_BOARD: { label: 'Patient picked up', tone: 'primary', icon: 'person-add-outline' },
-  AT_HOSPITAL: { label: 'At hospital', tone: 'success', icon: 'business-outline' },
-  COMPLETED: { label: 'Journey completed', tone: 'success', icon: 'checkmark-done-outline' },
+  REQUESTED: { label: 'Request sent', tone: 'info', icon: 'send-outline' },
+  OFFERED: { label: 'Looking for ambulance', tone: 'info', icon: 'search-outline' },
+  ACCEPTED: { label: 'Ambulance found', tone: 'primary', icon: 'checkmark-circle-outline' },
+  EN_ROUTE: { label: 'Ambulance is coming', tone: 'primary', icon: 'navigate-outline' },
+  ARRIVED: { label: 'Ambulance has arrived', tone: 'warning', icon: 'location-outline' },
+  PATIENT_ON_BOARD: { label: 'Patient is inside', tone: 'primary', icon: 'person-add-outline' },
+  AT_HOSPITAL: { label: 'At the hospital', tone: 'success', icon: 'business-outline' },
+  COMPLETED: { label: 'Trip finished', tone: 'success', icon: 'checkmark-done-outline' },
   CANCELLED: { label: 'Request cancelled', tone: 'neutral', icon: 'close-circle-outline' },
-  FAILED: { label: 'Request failed', tone: 'danger', icon: 'alert-circle-outline' },
+  FAILED: { label: 'Request did not work', tone: 'danger', icon: 'alert-circle-outline' },
 }
 
 export function bookingStatusMeta(status: BookingStatus): StatusMeta {
@@ -136,15 +148,15 @@ export const EMERGENCY_CATEGORIES = [
 
 export function emergencyCategoryLabel(category: string): string {
   const labels: Record<string, string> = {
-    MEDICAL: 'Medical',
-    TRAUMA: 'Trauma / Injury',
-    CARDIAC: 'Cardiac',
-    RESPIRATORY: 'Respiratory',
-    OBSTETRIC: 'Obstetric',
-    PEDIATRIC: 'Pediatric',
-    PSYCHIATRIC: 'Psychiatric',
+    MEDICAL: 'Medical problem',
+    TRAUMA: 'Injury',
+    CARDIAC: 'Heart problem',
+    RESPIRATORY: 'Breathing problem',
+    OBSTETRIC: 'Pregnancy',
+    PEDIATRIC: 'A child is sick',
+    PSYCHIATRIC: 'Mental health',
     ACCIDENT: 'Road accident',
-    OTHER: 'Other',
+    OTHER: 'Something else',
   }
   return labels[category] ?? titleCase(category)
 }

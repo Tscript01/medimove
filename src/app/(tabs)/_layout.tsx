@@ -18,10 +18,10 @@ const BASE_ICON_SIZE = 24
 
 const TABS: { name: string; title: string; a11y: string; icon: IconName; iconOutline: IconName }[] = [
   { name: 'index', title: 'Home', a11y: 'Home', icon: 'navigate', iconOutline: 'navigate-outline' },
-  { name: 'bookings', title: 'Activity', a11y: 'Activity', icon: 'time', iconOutline: 'time-outline' },
-  { name: 'wallet', title: 'Wallet', a11y: 'Wallet', icon: 'wallet', iconOutline: 'wallet-outline' },
-  { name: 'vault', title: 'Vault', a11y: 'Health Vault', icon: 'shield-checkmark', iconOutline: 'shield-checkmark-outline' },
-  { name: 'profile', title: 'Profile', a11y: 'Profile', icon: 'person', iconOutline: 'person-outline' },
+  { name: 'bookings', title: 'Trips', a11y: 'My trips', icon: 'time', iconOutline: 'time-outline' },
+  { name: 'wallet', title: 'Wallet', a11y: 'Health wallet', icon: 'wallet', iconOutline: 'wallet-outline' },
+  { name: 'vault', title: 'Records', a11y: 'My health records', icon: 'shield-checkmark', iconOutline: 'shield-checkmark-outline' },
+  { name: 'profile', title: 'Profile', a11y: 'My profile', icon: 'person', iconOutline: 'person-outline' },
 ]
 
 export default function TabLayout() {

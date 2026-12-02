@@ -1,8 +1,10 @@
+import { Ionicons } from '@expo/vector-icons'
 import * as Haptics from 'expo-haptics'
 import { useLocalSearchParams } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState, Linking, RefreshControl, StyleSheet, View } from 'react-native'
 import {
+  AppHeader,
   AppInput,
   AppText,
   Badge,
@@ -12,9 +14,7 @@ import {
   ErrorState,
   LoadingState,
   Notice,
-  PrimaryButton,
   Screen,
-  SecondaryButton,
 } from '@/components/ui'
 import { useAsync } from '@/hooks/useAsync'
 import { useCrewLocationSharing } from '@/hooks/useCrewLocationSharing'
@@ -28,6 +28,7 @@ import {
   formatNaira,
   titleCase,
 } from '@/utils/format'
+import { callPhone } from '@/utils/phone'
 
 const MILESTONES: CrewTripStatus[] = [
   'EN_ROUTE',
@@ -74,8 +75,33 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   )
 }
 
+function CallShortcuts({ booking }: { booking: Booking }) {
+  const numbers = [
+    { label: 'callback', value: booking.callbackPhone },
+    { label: 'patient', value: booking.patientPhone },
+    { label: 'provider', value: booking.provider?.phone },
+  ].filter((item) => Boolean(item.value))
+  if (numbers.length === 0) return null
+  return (
+    <View style={styles.callRow}>
+      {numbers.map((item) => (
+        <Button
+          key={item.label}
+          label={`Call ${item.label}`}
+          icon="call-outline"
+          variant="secondary"
+          size="sm"
+          fullWidth={false}
+          onPress={() => void callPhone(item.value)}
+        />
+      ))}
+    </View>
+  )
+}
+
 export default function CrewTripScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
+  const t = useAppTheme()
 
   const tripState = useAsync(() => crewService.trip(id), [id])
   const trip: Booking | null = tripState.data?.trip ?? null
@@ -91,7 +117,7 @@ export default function CrewTripScreen() {
   const [milestoneBusy, setMilestoneBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [sharingConsent, setSharingConsent] = useState(false)
-  const [sharePromptOpen, setSharePromptOpen] = useState(false)
+  const [sharePromptDismissed, setSharePromptDismissed] = useState(false)
   const [noShowReason, setNoShowReason] = useState('')
   const [noShowBusy, setNoShowBusy] = useState(false)
   const [noShowOpen, setNoShowOpen] = useState(false)
@@ -100,6 +126,12 @@ export default function CrewTripScreen() {
   const [payment, setPayment] = useState<Payment | null>(null)
 
   const sharing = useCrewLocationSharing(canTrack ? id : null, canTrack && sharingConsent)
+
+  // Ask once when an active trip opens. Live movement is only useful to the
+  // patient when the crew actually shares, so the prompt is part of starting
+  // the trip rather than something the crew has to hunt for. It is derived
+  // rather than stored so no extra render is scheduled on mount.
+  const sharePromptOpen = canTrack && !sharingConsent && !sharePromptDismissed
 
   // Foreground-only: leaving the app stops sharing. The user must explicitly
   // start again on return; nothing is silently resumed.
@@ -205,12 +237,9 @@ export default function CrewTripScreen() {
 
   const openNavigation = async () => {
     const point = tracking?.nextWaypoint
-    const lat = point?.lat ?? (status === 'ARRIVED' || status === 'PATIENT_ON_BOARD' || status === 'AT_HOSPITAL'
-      ? trip?.destLat
-      : trip?.pickupLat)
-    const lng = point?.lng ?? (status === 'ARRIVED' || status === 'PATIENT_ON_BOARD' || status === 'AT_HOSPITAL'
-      ? trip?.destLng
-      : trip?.pickupLng)
+    const towardsDestination = status === 'ARRIVED' || status === 'PATIENT_ON_BOARD' || status === 'AT_HOSPITAL'
+    const lat = point?.lat ?? (towardsDestination ? trip?.destLat : trip?.pickupLat)
+    const lng = point?.lng ?? (towardsDestination ? trip?.destLng : trip?.pickupLng)
     if (lat == null || lng == null) return
     try {
       await Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`)
@@ -225,13 +254,49 @@ export default function CrewTripScreen() {
   const fix = tracking?.location
   const showCash = trip != null && !trip.paidAt && !['REQUESTED', 'OFFERED', 'CANCELLED', 'FAILED'].includes(trip.status)
   const showNoShow = status === 'ARRIVED'
+  const milestoneTimes: Record<CrewTripStatus, string | null> = {
+    EN_ROUTE: trip?.enRouteAt ?? null,
+    ARRIVED: trip?.arrivedAt ?? null,
+    PATIENT_ON_BOARD: trip?.patientOnBoardAt ?? null,
+    AT_HOSPITAL: trip?.atHospitalAt ?? null,
+    COMPLETED: trip?.completedAt ?? null,
+  }
+
+  const header = (
+    <AppHeader
+      title={trip?.reference ?? 'Active trip'}
+      subtitle={trip ? `${formatDistance(trip.distanceKm)} · ${formatNaira(trip.estimatedFare)}` : 'Assigned trip'}
+      showBack
+      right={meta ? <Badge label={meta.label} tone={meta.tone} icon="navigate-outline" /> : null}
+    />
+  )
 
   return (
     <Screen
+      scroll
+      header={header}
       refreshControl={
-        <RefreshControl refreshing={tripState.refreshing || trackingRefreshing} onRefresh={refreshAll} />
+        <RefreshControl
+          refreshing={tripState.refreshing || trackingRefreshing}
+          onRefresh={refreshAll}
+          tintColor={t.colors.primary}
+        />
       }
       contentStyle={styles.content}
+      footer={
+        trip && next ? (
+          <View style={styles.footer}>
+            <Button
+              label={`Mark ${titleCase(next).toLowerCase()}`}
+              onPress={() => void advance()}
+              loading={milestoneBusy}
+              disabled={milestoneBusy}
+              icon="arrow-forward-circle-outline"
+              size="lg"
+            />
+          </View>
+        ) : null
+      }
     >
       {tripState.loading ? <LoadingState message="Loading assigned trip…" /> : null}
       {tripState.error ? (
@@ -241,44 +306,76 @@ export default function CrewTripScreen() {
 
       {trip ? (
         <>
-          <Card>
-            <View style={styles.rowBetween}>
-              <Badge label="Assigned trip" tone="primary" icon="navigate-outline" />
-              {meta ? <Badge label={meta.label} tone={meta.tone} /> : null}
+          <View
+            style={[
+              styles.banner,
+              { backgroundColor: t.colors.primarySoft, borderColor: t.colors.border },
+            ]}
+          >
+            <Ionicons name="navigate-outline" size={24} color={t.colors.primary} />
+            <View style={styles.bannerText}>
+              <AppText variant="heading" color="primary">
+                {meta?.label ?? titleCase(trip.status)}
+              </AppText>
+              <AppText variant="caption" color="textMuted">
+                {trip.emergencyCategory
+                  ? emergencyCategoryLabel(trip.emergencyCategory)
+                  : 'Category not provided'}
+              </AppText>
+              <AppText variant="micro" color="textFaint" style={styles.spaced}>
+                Vehicle: {trip.assignedAmbulanceId || 'not assigned'}
+              </AppText>
             </View>
-            <AppText variant="display" style={styles.title}>
-              {trip.reference}
-            </AppText>
-            <AppText variant="caption" color="textMuted">
-              {trip.emergencyCategory
-                ? emergencyCategoryLabel(trip.emergencyCategory)
-                : 'Category not provided'}
-            </AppText>
-          </Card>
+          </View>
 
           <Card>
             <AppText variant="heading">Milestones</AppText>
+            <AppText variant="caption" color="textMuted" style={styles.spaced}>
+              Only the backend records each step. Tap the button at the bottom when it is done.
+            </AppText>
             <View style={styles.timeline}>
-              {MILESTONES.map((milestone, index) => (
-                <View key={milestone} style={styles.timelineRow}>
-                  <Badge
-                    label={index < stepIndex ? 'Done' : index === stepIndex ? 'Current' : 'Next'}
-                    tone={index < stepIndex ? 'success' : index === stepIndex ? 'primary' : 'neutral'}
-                    icon={index < stepIndex ? 'checkmark-circle-outline' : 'ellipse-outline'}
-                  />
-                  <AppText variant="label">{titleCase(milestone)}</AppText>
-                </View>
-              ))}
+              {MILESTONES.map((milestone, index) => {
+                const done = index < stepIndex
+                const current = index === stepIndex
+                const dotColor = done ? t.colors.success : current ? t.colors.primary : t.colors.borderStrong
+                const iconColor = done ? t.colors.onPrimary : current ? t.colors.onPrimary : t.colors.textFaint
+                return (
+                  <View key={milestone} style={styles.timelineRow}>
+                    <View style={styles.timelineRail}>
+                      <View style={[styles.stepDot, { backgroundColor: dotColor }]}>
+                        <Ionicons
+                          name={done ? 'checkmark' : current ? 'radio-button-on' : 'ellipse-outline'}
+                          size={12}
+                          color={iconColor}
+                        />
+                      </View>
+                      {index < MILESTONES.length - 1 ? (
+                        <View
+                          style={[
+                            styles.stepLine,
+                            { backgroundColor: done ? t.colors.success : t.colors.border },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
+                    <View style={styles.timelineText}>
+                      <AppText
+                        variant={current ? 'bodyStrong' : 'body'}
+                        color={done ? 'success' : current ? 'text' : 'textFaint'}
+                      >
+                        {titleCase(milestone)}
+                      </AppText>
+                      {milestoneTimes[milestone] ? (
+                        <AppText variant="micro" color="textFaint">
+                          {shortTime(milestoneTimes[milestone])}
+                        </AppText>
+                      ) : null}
+                    </View>
+                  </View>
+                )
+              })}
             </View>
-            {next ? (
-              <PrimaryButton
-                label={`Mark ${titleCase(next).toLowerCase()}`}
-                onPress={() => void advance()}
-                loading={milestoneBusy}
-                disabled={milestoneBusy}
-                icon="arrow-forward-circle-outline"
-              />
-            ) : (
+            {!next ? (
               <Notice
                 tone="info"
                 text={
@@ -287,7 +384,7 @@ export default function CrewTripScreen() {
                     : 'No further crew milestones are available for this trip.'
                 }
               />
-            )}
+            ) : null}
           </Card>
 
           <Card>
@@ -312,25 +409,29 @@ export default function CrewTripScreen() {
             <AppText variant="caption" color="textMuted" style={styles.spaced}>
               Directions open in Google Maps. No route or travel time is estimated here.
             </AppText>
-            <SecondaryButton
-              label="Open navigation"
-              icon="navigate-outline"
-              onPress={() => void openNavigation()}
-            />
+            <View style={styles.quickActions}>
+              <Button
+                label="Open navigation"
+                icon="navigate-outline"
+                variant="secondary"
+                size="sm"
+                fullWidth={false}
+                onPress={() => void openNavigation()}
+              />
+              <CallShortcuts booking={trip} />
+            </View>
           </Card>
 
           <Card>
             <View style={styles.rowBetween}>
               <AppText variant="heading">Crew location sharing</AppText>
-              {fix ? (
-                <Badge
-                  label={fix.isLive ? 'Live' : 'Last known'}
-                  tone={fix.isLive ? 'success' : 'warning'}
-                  icon={fix.isLive ? 'locate-outline' : 'time-outline'}
-                />
-              ) : null}
+              <Badge
+                label={fix ? (fix.isLive ? 'Live' : 'Last known') : 'Not shared'}
+                tone={fix ? (fix.isLive ? 'success' : 'warning') : 'neutral'}
+                icon={fix?.isLive ? 'locate-outline' : 'time-outline'}
+              />
             </View>
-            <AppText variant="caption" color="textMuted">
+            <AppText variant="caption" color="textMuted" style={styles.spaced}>
               Sharing runs only while you keep this screen open and the watch is on. Stop it any time.
             </AppText>
             {!canTrack ? (
@@ -346,7 +447,7 @@ export default function CrewTripScreen() {
                 loading={sharing.starting}
                 onPress={() => {
                   if (sharingConsent) setSharingConsent(false)
-                  else setSharePromptOpen(true)
+                  else setSharePromptDismissed(false)
                 }}
               />
             </View>
@@ -354,9 +455,13 @@ export default function CrewTripScreen() {
               <AppText variant="micro" color="textFaint" style={styles.spaced}>
                 Last fix accepted by server at {shortTime(sharing.lastSharedAt)}
               </AppText>
+            ) : fix ? (
+              <AppText variant="micro" color="textFaint" style={styles.spaced}>
+                {fix.isLive ? 'Live fix' : 'LAST KNOWN fix'} recorded {shortTime(fix.recordedAt)} ({fix.source})
+              </AppText>
             ) : (
               <AppText variant="micro" color="textFaint" style={styles.spaced}>
-                {fix ? `Last fix recorded ${shortTime(fix.recordedAt)} (${fix.source})` : 'Location not shared'}
+                Location not shared
               </AppText>
             )}
             {trackingError ? <Notice tone="warning" text={trackingError} /> : null}
@@ -382,7 +487,9 @@ export default function CrewTripScreen() {
             <DetailRow label="Confirmed fare" value={formatNaira(trip.estimatedFare)} />
             <DetailRow label="Pickup" value={trip.pickupAddress} />
             <DetailRow label="Destination" value={trip.destAddress || 'Not provided'} />
-            {trip.callbackPhone ? <DetailRow label="Callback" value={trip.callbackPhone} /> : null}
+            <DetailRow label="Vehicle" value={trip.assignedAmbulanceId || 'Not assigned'} />
+            <DetailRow label="Callback" value={trip.callbackPhone ?? 'Not provided'} />
+            <CallShortcuts booking={trip} />
           </Card>
 
           {payment ? (
@@ -394,12 +501,14 @@ export default function CrewTripScreen() {
           ) : showCash ? (
             <Card>
               <AppText variant="heading">Payment on scene</AppText>
-              <AppText variant="caption" color="textMuted">
+              <AppText variant="caption" color="textMuted" style={styles.spaced}>
                 Record cash only after you have actually collected it. The server uses the confirmed fare.
               </AppText>
-              <SecondaryButton
+              <Button
                 label="Record cash collection"
                 icon="cash-outline"
+                variant="secondary"
+                size="lg"
                 loading={cashBusy}
                 disabled={cashBusy}
                 onPress={() => setCashOpen(true)}
@@ -439,14 +548,14 @@ export default function CrewTripScreen() {
 
       <ConfirmationSheet
         visible={sharePromptOpen}
-        onClose={() => setSharePromptOpen(false)}
+        onClose={() => setSharePromptDismissed(true)}
         title="Share your live location?"
         subtitle="Only while this screen is open"
         message="Dispatch and the requester will see your position while this trip is active. Sharing stops when you press Stop, leave this screen or send the app to the background."
         confirmLabel="Start sharing"
         cancelLabel="Not now"
         onConfirm={() => {
-          setSharePromptOpen(false)
+          setSharePromptDismissed(true)
           setSharingConsent(true)
         }}
       />
@@ -480,13 +589,20 @@ export default function CrewTripScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 16, paddingBottom: 24 },
+  content: { gap: 16, paddingBottom: 8 },
+  footer: { gap: 10 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  rowButtons: { marginTop: 14 },
-  title: { marginTop: 12 },
+  banner: { flexDirection: 'row', gap: 12, padding: 16, borderRadius: 16, borderWidth: 1 },
+  bannerText: { flex: 1, gap: 3 },
   spaced: { marginTop: 8 },
-  timeline: { gap: 10, marginTop: 12, marginBottom: 16 },
-  timelineRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  timeline: { gap: 0, marginTop: 14, marginBottom: 16 },
+  timelineRow: { flexDirection: 'row', gap: 12, minHeight: 48 },
+  timelineRail: { width: 24, alignItems: 'center' },
+  stepDot: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  stepLine: { width: 2, flex: 1, minHeight: 20 },
+  timelineText: { flex: 1, paddingBottom: 10, gap: 2 },
+  quickActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 14 },
+  rowButtons: { marginTop: 14 },
   detailRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -494,4 +610,5 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingVertical: 6,
   },
+  callRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
 })

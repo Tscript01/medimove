@@ -1,19 +1,32 @@
 import { Ionicons } from '@expo/vector-icons'
 import * as Haptics from 'expo-haptics'
-import { useLocalSearchParams } from 'expo-router'
-import { useMemo, useRef, useState } from 'react'
-import { Pressable, RefreshControl, StyleSheet, View } from 'react-native'
-import { RoleGate } from '@/components/RoleGate'
-import { MapCanvas, type MapMarker } from '@/components/MapCanvas'
+import { Stack, useLocalSearchParams } from 'expo-router'
+import type { ComponentProps } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  BackHandler,
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native'
+import { RoleGate } from '@/components/RoleGate'
+import type { MapMarker } from '@/components/MapCanvas'
+import { MapPanel } from '@/components/MapPanel'
+import {
+  AppHeader,
   AppInput,
   AppText,
+  BottomSheet,
   Card,
   EmergencyButton,
   Notice,
   PrimaryButton,
+  ProgressBar,
   Screen,
-  SectionHeader,
   SecondaryButton,
 } from '@/components/ui'
 import { useAsync } from '@/hooks/useAsync'
@@ -34,41 +47,83 @@ import { makeIdempotencyKey } from '@/utils/id'
 type TransportMode = 'emergency' | 'urgent' | 'routine'
 type YesNoUnknown = 'unknown' | 'yes' | 'no'
 type UrgencyGuidance = 'Critical' | 'High' | 'Moderate'
+type IconName = ComponentProps<typeof Ionicons>['name']
 
-const MODE_COPY: Record<TransportMode, { title: string; description: string; button: string }> = {
+const MODE_COPY: Record<TransportMode, { title: string; button: string }> = {
   emergency: {
-    title: 'Emergency Ambulance',
-    description: 'For a medical emergency that needs an ambulance now.',
-    button: 'Request Emergency Ambulance',
+    title: 'Emergency ambulance',
+    button: 'Send ambulance request',
   },
   urgent: {
-    title: 'Urgent Medical Transport',
-    description: 'For care that cannot wait, without an emergency response.',
-    button: 'Request Urgent Transport',
+    title: 'Urgent ambulance',
+    button: 'Send request',
   },
   routine: {
-    title: 'Routine Checkup',
-    description: 'For a planned appointment or non-urgent medical travel.',
-    button: 'Request Checkup Transport',
+    title: 'Checkup or appointment',
+    button: 'Send request',
   },
 }
 
-const YES_NO_OPTIONS: { value: YesNoUnknown; label: string }[] = [
-  { value: 'yes', label: 'Yes' },
-  { value: 'no', label: 'No' },
+const EMERGENCY_STEPS = {
+  titles: ['Where are you?', 'What is happening?', 'Check and send'],
+  subtitles: [
+    'We will meet you at this place.',
+    'This helps the crew bring the right help.',
+    'Look it over. You can change anything.',
+  ],
+}
+
+const BOOKING_STEPS = {
+  titles: ['Where are you?', 'Where should we go?', 'Who is going?', 'Check and send'],
+  subtitles: [
+    'We will pick you up at this place.',
+    'Nearest first. You can change it.',
+    'Tell us who the ambulance is coming for.',
+    'Look it over. You can change anything.',
+  ],
+}
+
+const CATEGORY_ICONS: Record<EmergencyCategory, IconName> = {
+  MEDICAL: 'medkit-outline',
+  TRAUMA: 'bandage-outline',
+  CARDIAC: 'heart-outline',
+  RESPIRATORY: 'pulse-outline',
+  OBSTETRIC: 'female-outline',
+  PEDIATRIC: 'happy-outline',
+  PSYCHIATRIC: 'chatbubble-ellipses-outline',
+  ACCIDENT: 'car-outline',
+  OTHER: 'ellipsis-horizontal-circle-outline',
+}
+
+const URGENCY_OPTIONS: { value: UrgencyGuidance; label: string }[] = [
+  { value: 'Critical', label: 'Very serious' },
+  { value: 'High', label: 'Serious' },
+  { value: 'Moderate', label: 'Stable' },
+]
+
+const CONSCIOUS_OPTIONS: { value: YesNoUnknown; label: string }[] = [
+  { value: 'yes', label: 'Awake' },
+  { value: 'no', label: 'Not awake' },
   { value: 'unknown', label: 'Not sure' },
 ]
+
+const BREATHING_OPTIONS: { value: YesNoUnknown; label: string }[] = [
+  { value: 'yes', label: 'Breathing well' },
+  { value: 'no', label: 'Not breathing well' },
+  { value: 'unknown', label: 'Not sure' },
+]
+
+const CALL_NOW_NOTICE =
+  'If someone is not breathing or in real danger, call your local emergency number now. You can still send this request.'
 
 function Chip({
   label,
   selected,
   onPress,
-  accessibilityLabel,
 }: {
   label: string
   selected: boolean
   onPress: () => void
-  accessibilityLabel?: string
 }) {
   const t = useAppTheme()
   return (
@@ -76,12 +131,12 @@ function Chip({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected }}
-      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLabel={label}
       style={[
         styles.chip,
         {
           minHeight: 44,
-          paddingHorizontal: 14,
+          paddingHorizontal: 16,
           borderRadius: t.radius.pill,
           borderColor: selected ? t.colors.primary : t.colors.border,
           backgroundColor: selected ? t.colors.primarySoft : t.colors.surface,
@@ -95,36 +150,212 @@ function Chip({
   )
 }
 
+function ChoiceCard({
+  icon,
+  label,
+  selected,
+  onPress,
+  style,
+}: {
+  icon: IconName
+  label: string
+  selected: boolean
+  onPress: () => void
+  style?: StyleProp<ViewStyle>
+}) {
+  const t = useAppTheme()
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityLabel={label}
+      style={[
+        styles.choiceCard,
+        {
+          borderColor: selected ? t.colors.primary : t.colors.border,
+          backgroundColor: selected ? t.colors.primarySoft : t.colors.surface,
+          borderRadius: t.radius.md,
+        },
+        style,
+      ]}
+    >
+      <Ionicons name={icon} size={22} color={selected ? t.colors.primary : t.colors.textMuted} />
+      <AppText variant="label" color={selected ? 'primary' : 'text'}>
+        {label}
+      </AppText>
+    </Pressable>
+  )
+}
+
+function SummaryRow({
+  label,
+  value,
+  detail,
+  onEdit,
+}: {
+  label: string
+  value: string
+  detail?: string
+  onEdit: () => void
+}) {
+  return (
+    <Pressable
+      onPress={onEdit}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${value}. Change`}
+      style={styles.summaryRow}
+    >
+      <View style={styles.summaryText}>
+        <AppText variant="micro" color="textMuted">
+          {label.toUpperCase()}
+        </AppText>
+        <AppText variant="bodyStrong" numberOfLines={2}>
+          {value}
+        </AppText>
+        {detail ? (
+          <AppText variant="caption" color="textMuted" numberOfLines={2}>
+            {detail}
+          </AppText>
+        ) : null}
+      </View>
+      <AppText variant="label" color="primary">
+        Change
+      </AppText>
+    </Pressable>
+  )
+}
+
+interface WhoFieldsProps {
+  isForSelf: boolean
+  setIsForSelf: (value: boolean) => void
+  callbackPhone: string
+  setCallbackPhone: (value: string) => void
+  patientName: string
+  setPatientName: (value: string) => void
+  patientPhone: string
+  setPatientPhone: (value: string) => void
+  relationship: string
+  setRelationship: (value: string) => void
+}
+
+function WhoFields({
+  isForSelf,
+  setIsForSelf,
+  callbackPhone,
+  setCallbackPhone,
+  patientName,
+  setPatientName,
+  patientPhone,
+  setPatientPhone,
+  relationship,
+  setRelationship,
+}: WhoFieldsProps) {
+  return (
+    <View style={styles.stack}>
+      <View style={styles.choiceRow}>
+        <ChoiceCard
+          icon="person-outline"
+          label="Me"
+          selected={isForSelf}
+          onPress={() => setIsForSelf(true)}
+          style={styles.grow}
+        />
+        <ChoiceCard
+          icon="people-outline"
+          label="Someone else"
+          selected={!isForSelf}
+          onPress={() => setIsForSelf(false)}
+          style={styles.grow}
+        />
+      </View>
+
+      <AppInput
+        label="Phone number we can call"
+        icon="call-outline"
+        value={callbackPhone}
+        onChangeText={setCallbackPhone}
+        keyboardType="phone-pad"
+        autoCapitalize="none"
+        placeholder="Your contact number"
+      />
+
+      {!isForSelf ? (
+        <>
+          <AppInput
+            label="Patient's name"
+            icon="person-outline"
+            value={patientName}
+            onChangeText={setPatientName}
+            placeholder="Full name if you know it"
+            autoCapitalize="words"
+          />
+          <AppInput
+            label="Patient's phone"
+            icon="call-outline"
+            value={patientPhone}
+            onChangeText={setPatientPhone}
+            placeholder="If they have one"
+            keyboardType="phone-pad"
+            autoCapitalize="none"
+          />
+          <AppInput
+            label="How are you related? (optional)"
+            icon="people-outline"
+            value={relationship}
+            onChangeText={setRelationship}
+            placeholder="Example: mother, neighbour"
+          />
+          <Notice text="The patient should be at the place you chose earlier." tone="info" />
+        </>
+      ) : null}
+    </View>
+  )
+}
+
 function RequestContent() {
   const navigation = useSafeNavigation()
   const t = useAppTheme()
+  const { height: windowHeight } = useWindowDimensions()
+  // Maps are the main way to check the place and the trip, so they take more
+  // than half the screen on the location step and stay generous on the others.
+  const locationMapHeight = Math.min(520, Math.max(300, Math.round(windowHeight * 0.55)))
+  const tripMapHeight = Math.min(440, Math.max(260, Math.round(windowHeight * 0.46)))
+  const reviewMapHeight = Math.min(380, Math.max(240, Math.round(windowHeight * 0.4)))
   const params = useLocalSearchParams<{ mode?: string | string[] }>()
   const rawMode = Array.isArray(params.mode) ? params.mode[0] : params.mode
   const mode: TransportMode =
     rawMode === 'urgent' || rawMode === 'routine' ? rawMode : 'emergency'
   const copy = MODE_COPY[mode]
   const isEmergency = mode === 'emergency'
+  const steps = isEmergency ? EMERGENCY_STEPS : BOOKING_STEPS
+  const totalSteps = steps.titles.length
 
   const user = useAuthStore((state) => state.user)
   const pickup = useLocationStore((state) => state.pickup)
   const setPickup = useLocationStore((state) => state.setPickup)
   const pickupConfirmed = pickup?.confirmed === true
 
+  const [step, setStep] = useState(0)
   const [category, setCategory] = useState<EmergencyCategory>('MEDICAL')
   const [urgency, setUrgency] = useState<UrgencyGuidance>('High')
   const [isForSelf, setIsForSelf] = useState(true)
   const [patientName, setPatientName] = useState('')
   const [patientPhone, setPatientPhone] = useState('')
   const [relationship, setRelationship] = useState('')
-  const [landmark, setLandmark] = useState(pickup?.landmark ?? '')
   const [callbackPhone, setCallbackPhone] = useState(user?.phone ?? '')
   const [whatHappened, setWhatHappened] = useState('')
   const [conscious, setConscious] = useState<YesNoUnknown>('unknown')
   const [breathing, setBreathing] = useState<YesNoUnknown>('unknown')
   const [crewNotes, setCrewNotes] = useState('')
-  const [showOptional, setShowOptional] = useState(false)
   const [selectedHospitalId, setSelectedHospitalId] = useState<string | null>(null)
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(null)
+  const [hospitalSheetOpen, setHospitalSheetOpen] = useState(false)
+  const [providerSheetOpen, setProviderSheetOpen] = useState(false)
+  const [categorySheetOpen, setCategorySheetOpen] = useState(false)
+  const [whoSheetOpen, setWhoSheetOpen] = useState(false)
+  const [detailsSheetOpen, setDetailsSheetOpen] = useState(false)
+  const [sheetError, setSheetError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const idempotencyRef = useRef<string | null>(null)
@@ -159,20 +390,27 @@ function RequestContent() {
     providers[0] ??
     null
 
-  const markers: MapMarker[] = useMemo(() => {
-    const result: MapMarker[] = []
-    if (pickup) {
-      result.push({ id: 'pickup', latitude: pickup.lat, longitude: pickup.lng, kind: 'user', label: 'Pickup' })
-    }
-    if (selectedProvider) {
-      result.push({
-        id: 'provider',
-        latitude: selectedProvider.latitude,
-        longitude: selectedProvider.longitude,
-        kind: 'ambulance',
-        label: selectedProvider.name,
-      })
-    }
+  const pickupMarker = useMemo<MapMarker[]>(
+    () =>
+      pickup
+        ? [
+            {
+              id: 'pickup',
+              latitude: pickup.lat,
+              longitude: pickup.lng,
+              kind: 'user',
+              label: 'Your location',
+            },
+          ]
+        : [],
+    [pickup]
+  )
+
+  // Only real, known places are drawn. The provider's base coordinates are
+  // not the live ambulance position, so the request map does not pretend
+  // an ambulance is already sitting there.
+  const tripMarkers = useMemo<MapMarker[]>(() => {
+    const result: MapMarker[] = [...pickupMarker]
     if (selectedHospital) {
       result.push({
         id: 'hospital',
@@ -183,35 +421,58 @@ function RequestContent() {
       })
     }
     return result
-  }, [pickup, selectedProvider, selectedHospital])
+  }, [pickupMarker, selectedHospital])
+
+  const landmark = pickup?.landmark ?? ''
+  const updateLandmark = (value: string) => {
+    if (pickup) setPickup({ ...pickup, landmark: value })
+  }
 
   const openLocationPicker = () => navigation.navigate('/location-picker')
 
-  const submit = async () => {
+  const missing = [
+    !pickup || !pickupConfirmed ? 'check your location' : null,
+    !selectedHospital ? 'find a nearby hospital' : null,
+    !selectedProvider ? 'find an available ambulance' : null,
+    callbackPhone.trim().length < 7 ? 'add a phone number' : null,
+    !isForSelf && !patientName.trim() ? "add the patient's name" : null,
+    !isForSelf && patientPhone.trim().length < 7 ? "add the patient's phone" : null,
+    pickup?.source === 'manual' && !landmark.trim() ? 'add a landmark' : null,
+  ].filter((item): item is string => Boolean(item))
+
+  const isReview = step === totalSteps - 1
+  const hasDetails = Boolean(
+    whatHappened.trim() ||
+      crewNotes.trim() ||
+      conscious !== 'unknown' ||
+      breathing !== 'unknown'
+  )
+
+  const sendRequest = async () => {
     setError(null)
 
     if (!pickup || !pickupConfirmed) {
-      setError('Confirm a pickup location before requesting transport.')
+      setError('Check your location before you send.')
       return
     }
     if (!selectedProvider) {
-      setError('No ambulance provider is currently available for this pickup. Check the pickup point or try again.')
+      setError('No ambulance is free right now. Try again in a moment.')
       return
     }
     if (!selectedHospital) {
-      setError('Choose a destination hospital before requesting transport.')
+      setError('Choose where to go first.')
       return
     }
     if (callbackPhone.trim().length < 7) {
-      setError('Enter a phone number dispatch can call.')
+      setError('Add a phone number we can call.')
       return
     }
     if (!isForSelf && (!patientName.trim() || patientPhone.trim().length < 7)) {
-      setError('Add the patient’s name and a contact phone number.')
+      setError("Add the patient's name and phone number.")
       return
     }
     if (pickup.source === 'manual' && !landmark.trim()) {
-      setError('Describe a nearby building or landmark for this pin.')
+      setError('Add a landmark so the crew can find you.')
       return
     }
 
@@ -232,7 +493,7 @@ function RequestContent() {
       pickupLat: pickup.lat,
       pickupLng: pickup.lng,
       pickupAddress: pickup.address,
-      landmark: landmark.trim() || pickup.landmark,
+      landmark: landmark.trim() || undefined,
       destinationHospitalId: selectedHospital.id,
       isForSelf,
       callbackPhone: callbackPhone.trim(),
@@ -250,91 +511,137 @@ function RequestContent() {
 
     try {
       const response = await bookingService.create(payload)
-      setPickup({
-        ...pickup,
-        landmark: landmark.trim() || pickup.landmark,
-      })
       idempotencyRef.current = null
       navigation.replace({ pathname: '/booking/[id]', params: { id: response.booking.id } })
     } catch (err) {
-      setError((err as Error)?.message || 'The request could not be submitted. Check your connection and try again.')
+      setError(
+        (err as Error)?.message || 'We could not send your request. Check your connection and try again.'
+      )
       setSubmitting(false)
     }
   }
 
-  const missingRequirements = [
-    !pickupConfirmed ? 'confirm the pickup point' : null,
-    !selectedHospital ? 'choose a destination hospital' : null,
-    !selectedProvider ? 'have a verified, available ambulance service' : null,
-    callbackPhone.trim().length < 7 ? 'enter a dispatch phone number' : null,
-    !isForSelf && (!patientName.trim() || patientPhone.trim().length < 7)
-      ? 'add the patient name and phone'
-      : null,
-    pickup?.source === 'manual' && !landmark.trim() ? 'describe the pickup landmark' : null,
-  ].filter((item): item is string => Boolean(item))
+  const goNext = () => {
+    setError(null)
+
+    if (step === 0) {
+      if (!pickup || !pickupConfirmed) {
+        openLocationPicker()
+        return
+      }
+      if (pickup.source === 'manual' && !landmark.trim()) {
+        setError('Add a landmark so the crew can find you.')
+        return
+      }
+    }
+
+    if (!isEmergency && step === 1 && !selectedHospital) {
+      setError('Choose where to go.')
+      return
+    }
+
+    if (!isEmergency && step === 2) {
+      if (callbackPhone.trim().length < 7) {
+        setError('Add a phone number we can call.')
+        return
+      }
+      if (!isForSelf && (!patientName.trim() || patientPhone.trim().length < 7)) {
+        setError("Add the patient's name and phone number.")
+        return
+      }
+    }
+
+    setStep((current) => Math.min(current + 1, totalSteps - 1))
+  }
+
+  const goBack = () => {
+    setError(null)
+    if (step === 0) {
+      navigation.back()
+      return
+    }
+    setStep((current) => Math.max(current - 1, 0))
+  }
+
+  const closeWhoSheet = () => {
+    if (callbackPhone.trim().length < 7) {
+      setSheetError('Add a phone number we can call.')
+      return
+    }
+    if (!isForSelf && (!patientName.trim() || patientPhone.trim().length < 7)) {
+      setSheetError("Add the patient's name and phone number.")
+      return
+    }
+    setSheetError(null)
+    setWhoSheetOpen(false)
+  }
+
+  // Android's hardware back moves one step back inside the flow instead of
+  // closing it and losing what the patient has typed.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (step === 0) return false
+      setError(null)
+      setStep((current) => Math.max(current - 1, 0))
+      return true
+    })
+    return () => subscription.remove()
+  }, [step])
+
+  const primaryDisabled =
+    (isReview && missing.length > 0) || (!isEmergency && step === 1 && !selectedHospital)
+
+  const primaryLabel = isReview
+    ? copy.button
+    : step === 0 && !pickupConfirmed
+      ? 'Check my location'
+      : 'Continue'
 
   const footer = (
     <View style={styles.footerInner}>
       {error ? <Notice text={error} tone="danger" /> : null}
-      {missingRequirements.length > 0 && !submitting ? (
-        <AppText variant="micro" color="textMuted">
-          Needed before requesting: {missingRequirements.join(' · ')}.
-        </AppText>
-      ) : null}
-      {isEmergency ? (
+      {isEmergency && isReview ? (
         <EmergencyButton
-          label={copy.button}
-          onPress={() => void submit()}
+          label={primaryLabel}
+          onPress={() => void sendRequest()}
           loading={submitting}
+          disabled={primaryDisabled}
         />
       ) : (
         <PrimaryButton
-          label={copy.button}
-          icon="medical-outline"
-          onPress={() => void submit()}
+          label={primaryLabel}
+          icon={isReview ? 'send-outline' : 'arrow-forward-outline'}
+          onPress={() => (isReview ? void sendRequest() : goNext())}
           loading={submitting}
+          disabled={primaryDisabled}
         />
       )}
     </View>
   )
 
-  return (
-    <Screen
-      scroll
-      safeTop={false}
-      avoidKeyboard
-      footer={footer}
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          refreshing={fleetState.refreshing}
-          onRefresh={fleetState.refresh}
-          tintColor={t.colors.primary}
-        />
-      }
-    >
-      <View style={styles.headerBlock}>
-        <AppText variant="title">{copy.title}</AppText>
-        <AppText variant="caption" color="textMuted">
-          {copy.description}
-        </AppText>
-      </View>
+  const locationStep = (
+    <View style={styles.stack}>
+      {isEmergency ? <Notice text={CALL_NOW_NOTICE} tone="danger" /> : null}
 
-      {isEmergency ? (
-        <Notice
-          text="If life is in danger, the person is not breathing, or you cannot stay safe, call your local emergency number now. MediMove will process this request at the same time."
-          tone="danger"
+      {pickup ? (
+        <MapPanel
+          title="Your location"
+          markers={pickupMarker}
+          height={locationMapHeight}
+          caption="Your location"
+          accessibilityLabel={`Map showing your location at ${pickup.address}`}
         />
       ) : null}
 
-      <Card style={styles.card} borderColor={pickup ? 'border' : 'primary'}>
+      <Card style={styles.card} borderColor={pickupConfirmed ? 'border' : 'primary'}>
         <View style={styles.rowBetween}>
           <View style={styles.cardHeading}>
             <AppText variant="label" color="textMuted">
-              {isForSelf ? 'PICKUP' : 'PATIENT PICKUP'}
+              YOUR LOCATION
             </AppText>
             <AppText variant="subheading" numberOfLines={2}>
-              {pickup?.address ?? 'Confirm where to meet'}
+              {pickup?.address ?? 'Not set yet'}
             </AppText>
             {pickup?.landmark ? (
               <AppText variant="caption" color="textMuted" numberOfLines={1}>
@@ -342,90 +649,111 @@ function RequestContent() {
               </AppText>
             ) : null}
           </View>
-          <Ionicons name="location-outline" size={20} color={t.colors.primary} />
+          <Ionicons name="location-outline" size={22} color={t.colors.primary} />
         </View>
+
         {!pickupConfirmed ? (
           <Notice
-            text="This location was found automatically but is not confirmed yet. Open the pickup screen to check it before requesting."
+            text="Check this place on the map before you continue."
             tone="warning"
+            actionLabel="Check now"
+            onAction={openLocationPicker}
           />
         ) : null}
-        <AppInput
-          label="Nearby building or landmark"
-          icon="business-outline"
-          value={landmark}
-          onChangeText={setLandmark}
-          placeholder="e.g. beside the main gate"
-          helper="Helps the crew find the exact meeting point."
-        />
+
         <SecondaryButton
-          label={
-            pickupConfirmed
-              ? isForSelf
-                ? 'Change pickup point'
-                : 'Change patient pickup'
-              : isForSelf
-                ? 'Confirm pickup point'
-                : 'Confirm patient pickup'
-          }
-          icon="create-outline"
-          size="sm"
+          label={pickupConfirmed ? 'Change location' : 'Choose my location'}
+          icon="map-outline"
           onPress={openLocationPicker}
         />
       </Card>
 
-      {(isEmergency || mode === 'urgent') && hospitals.length > 0 ? (
-        <View style={styles.section}>
-          <SectionHeader title="Type of help" subtitle="Used to prepare the right response, not to decide dispatch priority." />
-          <View style={styles.chips}>
-            {EMERGENCY_CATEGORIES.map((value) => (
-              <Chip
-                key={value}
-                label={emergencyCategoryLabel(value)}
-                selected={category === value}
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {})
-                  setCategory(value)
-                }}
-              />
-            ))}
-          </View>
-        </View>
+      {pickup ? (
+        <AppInput
+          label={
+            pickup?.source === 'manual'
+              ? 'Nearby building or landmark (needed)'
+              : 'Nearby building or landmark'
+          }
+          icon="business-outline"
+          value={landmark}
+          onChangeText={updateLandmark}
+          placeholder="Example: beside the blue gate"
+          helper={
+            pickup?.source === 'manual'
+              ? 'Your pin is on the map, so the crew needs a landmark to find you.'
+              : 'This helps the crew find the exact place.'
+          }
+        />
       ) : null}
+    </View>
+  )
 
-      {isEmergency ? (
-        <View style={styles.section}>
-          <SectionHeader
-            title="Urgency guidance"
-            subtitle="Included as guidance only. Dispatch applies its own safety and operational rules."
+  const concernStep = (
+    <View style={styles.stack}>
+      <View style={styles.choiceWrap}>
+        {EMERGENCY_CATEGORIES.map((value) => (
+          <ChoiceCard
+            key={value}
+            icon={CATEGORY_ICONS[value]}
+            label={emergencyCategoryLabel(value)}
+            selected={category === value}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {})
+              setCategory(value)
+            }}
+            style={styles.choiceHalf}
           />
-          <View style={styles.chipRow}>
-            {(['Critical', 'High', 'Moderate'] as UrgencyGuidance[]).map((value) => (
-              <Chip
-                key={value}
-                label={value}
-                selected={urgency === value}
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {})
-                  setUrgency(value)
-                }}
-              />
-            ))}
-          </View>
-        </View>
-      ) : null}
+        ))}
+      </View>
 
       <View style={styles.section}>
-        <SectionHeader title="Destination" subtitle="Hospitals ranked by distance from your pickup." />
-        {fleetState.loading && !fleetState.data ? (
-          <Notice text="Finding nearby hospitals and transport services…" />
-        ) : fleetState.error ? (
-          <Notice text={fleetState.error} tone="warning" actionLabel="Retry" onAction={fleetState.reload} />
-        ) : hospitals.length === 0 ? (
-          <Notice text="No destination hospitals were returned for this pickup. Move the pickup point or try again." tone="warning" />
-        ) : (
-          <View style={styles.optionList}>
-            {hospitals.slice(0, 5).map((hospital: RankedHospital) => {
+        <AppText variant="subheading">How serious is it?</AppText>
+        <AppText variant="caption" color="textMuted">
+          This helps the crew prepare.
+        </AppText>
+        <View style={styles.chipRow}>
+          {URGENCY_OPTIONS.map((option) => (
+            <Chip
+              key={option.value}
+              label={option.label}
+              selected={urgency === option.value}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {})
+                setUrgency(option.value)
+              }}
+            />
+          ))}
+        </View>
+      </View>
+    </View>
+  )
+
+  const destinationStep = (
+    <View style={styles.stack}>
+      <View style={styles.section}>
+        <AppText variant="subheading">Nearby hospitals</AppText>
+        <AppText variant="caption" color="textMuted">
+          Nearest first. We picked the closest one for you.
+        </AppText>
+      </View>
+
+      {fleetState.loading && hospitals.length === 0 ? (
+        <Notice text="Finding hospitals near you…" />
+      ) : hospitals.length === 0 ? (
+        <Card style={styles.card}>
+          <AppText variant="bodyStrong">No hospital found yet</AppText>
+          <AppText variant="caption" color="textMuted">
+            {fleetState.error
+              ? fleetState.error
+              : 'Check your location or try again in a moment.'}
+          </AppText>
+          <SecondaryButton label="Try again" icon="refresh-outline" onPress={fleetState.reload} />
+        </Card>
+      ) : (
+        <>
+          <View style={styles.sheetList}>
+            {hospitals.slice(0, 6).map((hospital: RankedHospital) => {
               const selected = selectedHospital?.id === hospital.id
               return (
                 <Card
@@ -433,163 +761,407 @@ function RequestContent() {
                   onPress={() => setSelectedHospitalId(hospital.id)}
                   borderColor={selected ? 'primary' : 'border'}
                   background={selected ? 'primarySoft' : 'surface'}
-                  accessibilityLabel={`Select ${hospital.name}`}
+                  accessibilityLabel={`Choose ${hospital.name}, ${hospital.distanceKm.toFixed(1)} kilometres away`}
                 >
                   <View style={styles.rowBetween}>
                     <View style={styles.cardHeading}>
-                      <AppText variant="subheading" numberOfLines={1}>
+                      <AppText variant="micro" color="textMuted">
+                        {hospital.isRecommended ? 'NEAREST HOSPITAL' : 'HOSPITAL'}
+                      </AppText>
+                      <AppText variant="bodyStrong" numberOfLines={2}>
                         {hospital.name}
                       </AppText>
                       <AppText variant="caption" color="textMuted">
-                        {hospital.distanceKm.toFixed(1)} km away
+                        {hospital.city} · {hospital.distanceKm.toFixed(1)} km away
                       </AppText>
                     </View>
-                    {selected ? <Ionicons name="checkmark-circle" size={20} color={t.colors.primary} /> : null}
+                    {selected ? (
+                      <Ionicons name="checkmark-circle" size={22} color={t.colors.primary} />
+                    ) : (
+                      <Ionicons name="ellipse-outline" size={22} color={t.colors.textFaint} />
+                    )}
                   </View>
                 </Card>
               )
             })}
           </View>
-        )}
-      </View>
 
-      <View style={styles.section}>
-        <SectionHeader title="Transport service" subtitle="Nearby verified services from the server; availability can change." />
-        <SecondaryButton
-          label="Refresh nearby services"
-          icon="refresh-outline"
-          size="sm"
-          onPress={fleetState.refresh}
-          loading={fleetState.loading && Boolean(fleetState.data)}
+          {hospitals.length > 6 ? (
+            <SecondaryButton
+              label="See more hospitals"
+              icon="business-outline"
+              onPress={() => setHospitalSheetOpen(true)}
+            />
+          ) : null}
+        </>
+      )}
+
+      {selectedHospital ? (
+        <MapPanel
+          title="Your trip"
+          markers={tripMarkers}
+          height={tripMapHeight}
+          caption="Your location and the hospital"
+          accessibilityLabel="Map showing your location and the chosen hospital"
         />
-        {providers.length === 0 && !fleetState.loading ? (
-          <Notice
-            text="No verified, available ambulance service is currently reported for this pickup. Seeded or unverified providers cannot be used. Move the pickup point or try again."
-            tone="warning"
+      ) : null}
+    </View>
+  )
+
+  const whoStep = (
+    <WhoFields
+      isForSelf={isForSelf}
+      setIsForSelf={setIsForSelf}
+      callbackPhone={callbackPhone}
+      setCallbackPhone={setCallbackPhone}
+      patientName={patientName}
+      setPatientName={setPatientName}
+      patientPhone={patientPhone}
+      setPatientPhone={setPatientPhone}
+      relationship={relationship}
+      setRelationship={setRelationship}
+    />
+  )
+
+  const reviewStep = (
+    <View style={styles.stack}>
+      {isEmergency ? <Notice text={CALL_NOW_NOTICE} tone="danger" /> : null}
+
+      <Card style={styles.summaryCard}>
+        <SummaryRow
+          label="Your location"
+          value={pickup?.address ?? 'Not set'}
+          detail={
+            [landmark.trim(), pickupConfirmed ? 'Checked' : 'Not checked yet']
+              .filter(Boolean)
+              .join(' · ')
+          }
+          onEdit={() => setStep(0)}
+        />
+        {isEmergency ? (
+          <SummaryRow
+            label="What is happening"
+            value={emergencyCategoryLabel(category)}
+            detail={URGENCY_OPTIONS.find((option) => option.value === urgency)?.label}
+            onEdit={() => setStep(1)}
           />
-        ) : (
-          <View style={styles.optionList}>
-            {providers.slice(0, 4).map((provider: FleetProvider) => {
+        ) : null}
+        {mode === 'urgent' ? (
+          <SummaryRow
+            label="What kind of help"
+            value={emergencyCategoryLabel(category)}
+            onEdit={() => setCategorySheetOpen(true)}
+          />
+        ) : null}
+        <SummaryRow
+          label="Going to"
+          value={
+            selectedHospital?.name ??
+            (fleetState.loading ? 'Finding nearest hospital…' : 'Not chosen')
+          }
+          detail={
+            selectedHospital
+              ? `${selectedHospital.city} · ${selectedHospital.distanceKm.toFixed(1)} km away`
+              : undefined
+          }
+          onEdit={() =>
+            isEmergency ? setHospitalSheetOpen(true) : setStep(1)
+          }
+        />
+        <SummaryRow
+          label="Ambulance"
+          value={
+            selectedProvider?.name ??
+            (fleetState.loading ? 'Finding one nearby…' : 'None available')
+          }
+          detail={
+            selectedProvider
+              ? `${selectedProvider.vehicleType} · about ${formatNaira(selectedProvider.initialFareKobo)}`
+              : undefined
+          }
+          onEdit={() => setProviderSheetOpen(true)}
+        />
+        <SummaryRow
+          label="Patient"
+          value={isForSelf ? 'Me' : patientName.trim() || 'Someone else'}
+          detail={
+            callbackPhone.trim()
+              ? `We will call ${callbackPhone.trim()}`
+              : 'No phone number yet'
+          }
+          onEdit={() => {
+            setSheetError(null)
+            setWhoSheetOpen(true)
+          }}
+        />
+      </Card>
+
+      <Pressable
+        onPress={() => setDetailsSheetOpen(true)}
+        accessibilityRole="button"
+        accessibilityLabel={hasDetails ? 'Change crew details' : 'Add details for the crew'}
+        style={[
+          styles.detailsRow,
+          { borderColor: t.colors.border, borderRadius: t.radius.md },
+        ]}
+      >
+        <View
+          style={[
+            styles.detailsIcon,
+            { backgroundColor: t.colors.primarySoft, borderRadius: t.radius.pill },
+          ]}
+        >
+          <Ionicons name="document-text-outline" size={20} color={t.colors.primary} />
+        </View>
+        <View style={styles.detailsText}>
+          <AppText variant="bodyStrong">
+            {hasDetails ? 'Crew details added' : 'Add details for the crew'}
+          </AppText>
+          <AppText variant="caption" color="textMuted">
+            Optional. What happened, if the patient is awake, and notes.
+          </AppText>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={t.colors.textFaint} />
+      </Pressable>
+
+      <MapPanel
+        title="Your trip"
+        markers={tripMarkers}
+        height={reviewMapHeight}
+        caption="Your trip"
+        accessibilityLabel="Map showing your location and the hospital"
+      />
+
+      {missing.length > 0 ? (
+        <Notice text={`Still needed: ${missing.join(' · ')}.`} tone="warning" />
+      ) : null}
+
+      <AppText variant="caption" color="textMuted">
+        The fare is worked out by MediMove and shown to you before you pay.
+      </AppText>
+    </View>
+  )
+
+  return (
+    <>
+      <Stack.Screen options={{ title: copy.title, headerShown: false, gestureEnabled: false }} />
+      <Screen
+        scroll
+        safeTop={false}
+        avoidKeyboard
+        header={
+          <AppHeader
+            title={copy.title}
+            showBack
+            onBack={goBack}
+            compact
+            hideDivider
+          />
+        }
+        footer={footer}
+        contentContainerStyle={styles.content}
+      >
+        <View style={styles.headerBlock}>
+          <AppText variant="micro" color="textMuted">
+            STEP {step + 1} OF {totalSteps}
+          </AppText>
+          <AppText variant="title">{steps.titles[step]}</AppText>
+          <AppText variant="body" color="textMuted">
+            {steps.subtitles[step]}
+          </AppText>
+          <ProgressBar value={(step + 1) / totalSteps} />
+        </View>
+
+        {step === 0
+          ? locationStep
+          : isEmergency && step === 1
+            ? concernStep
+            : !isEmergency && step === 1
+              ? destinationStep
+              : !isEmergency && step === 2
+                ? whoStep
+                : reviewStep}
+      </Screen>
+
+      <BottomSheet
+        visible={hospitalSheetOpen}
+        onClose={() => setHospitalSheetOpen(false)}
+        title="Choose a hospital"
+        subtitle="Nearest first. Pick the one you want."
+      >
+        <View style={styles.sheetList}>
+          {hospitals.length === 0 ? (
+            <Notice
+              text="No hospital has been found yet. Check your location or try again."
+              tone="warning"
+            />
+          ) : (
+            hospitals.map((hospital: RankedHospital) => {
+              const selected = selectedHospital?.id === hospital.id
+              return (
+                <Card
+                  key={hospital.id}
+                  onPress={() => {
+                    setSelectedHospitalId(hospital.id)
+                    setHospitalSheetOpen(false)
+                  }}
+                  borderColor={selected ? 'primary' : 'border'}
+                  background={selected ? 'primarySoft' : 'surface'}
+                  accessibilityLabel={`Choose ${hospital.name}`}
+                >
+                  <View style={styles.rowBetween}>
+                    <View style={styles.cardHeading}>
+                      <AppText variant="bodyStrong" numberOfLines={2}>
+                        {hospital.name}
+                      </AppText>
+                      <AppText variant="caption" color="textMuted">
+                        {hospital.city} · {hospital.distanceKm.toFixed(1)} km away
+                      </AppText>
+                    </View>
+                    {selected ? (
+                      <Ionicons name="checkmark-circle" size={22} color={t.colors.primary} />
+                    ) : null}
+                  </View>
+                </Card>
+              )
+            })
+          )}
+          <SecondaryButton
+            label="Find hospitals again"
+            icon="refresh-outline"
+            size="sm"
+            onPress={fleetState.reload}
+            loading={fleetState.loading && Boolean(fleetState.data)}
+          />
+        </View>
+      </BottomSheet>
+
+      <BottomSheet
+        visible={providerSheetOpen}
+        onClose={() => setProviderSheetOpen(false)}
+        title="Choose an ambulance"
+        subtitle="Only approved, available services are shown."
+      >
+        <View style={styles.sheetList}>
+          {providers.length === 0 ? (
+            <Notice
+              text="No ambulance is free for this place right now. Try again in a moment."
+              tone="warning"
+            />
+          ) : (
+            providers.map((provider: FleetProvider) => {
               const selected = selectedProvider?.id === provider.id
               return (
                 <Card
                   key={provider.id}
-                  onPress={() => setSelectedProviderId(provider.id)}
+                  onPress={() => {
+                    setSelectedProviderId(provider.id)
+                    setProviderSheetOpen(false)
+                  }}
                   borderColor={selected ? 'primary' : 'border'}
                   background={selected ? 'primarySoft' : 'surface'}
-                  accessibilityLabel={`Select ${provider.name}`}
+                  accessibilityLabel={`Choose ${provider.name}`}
                 >
                   <View style={styles.rowBetween}>
                     <View style={styles.cardHeading}>
-                      <AppText variant="subheading" numberOfLines={1}>
+                      <AppText variant="bodyStrong" numberOfLines={2}>
                         {provider.name}
                       </AppText>
-                      <AppText variant="caption" color="textMuted" numberOfLines={1}>
-                        {provider.vehicleType} · estimated {formatNaira(provider.initialFareKobo)}
+                      <AppText variant="caption" color="textMuted" numberOfLines={2}>
+                        {provider.vehicleType} · {provider.proximityKm.toFixed(1)} km away · about{' '}
+                        {formatNaira(provider.initialFareKobo)}
                       </AppText>
                     </View>
-                    {selected ? <Ionicons name="checkmark-circle" size={20} color={t.colors.primary} /> : null}
+                    {selected ? (
+                      <Ionicons name="checkmark-circle" size={22} color={t.colors.primary} />
+                    ) : null}
                   </View>
                 </Card>
               )
-            })}
-          </View>
-        )}
-        <AppText variant="micro" color="textMuted">
-          Final fare is set by dispatch. No price is sent with your request.
-        </AppText>
-      </View>
-
-      <View style={styles.section}>
-        <MapCanvas
-          markers={markers}
-          height={180}
-          caption="Pickup, chosen destination and service"
-          accessibilityLabel="Map showing your pickup, destination and selected transport service"
-        />
-      </View>
-
-      <View style={styles.section}>
-        <SectionHeader title="Who needs transport?" />
-        <View style={styles.chipRow}>
-          <Chip label="Myself" selected={isForSelf} onPress={() => setIsForSelf(true)} />
-          <Chip label="Someone else" selected={!isForSelf} onPress={() => setIsForSelf(false)} />
-        </View>
-        {!isForSelf ? (
-          <Card style={styles.card}>
-            <AppInput
-              label="Patient name"
-              icon="person-outline"
-              value={patientName}
-              onChangeText={setPatientName}
-              placeholder="If known"
-              autoCapitalize="words"
-            />
-            <AppInput
-              label="Patient phone"
-              icon="call-outline"
-              value={patientPhone}
-              onChangeText={setPatientPhone}
-              placeholder="If available"
-              keyboardType="phone-pad"
-              autoCapitalize="none"
-            />
-            <AppInput
-              label="Relationship (optional)"
-              icon="people-outline"
-              value={relationship}
-              onChangeText={setRelationship}
-              placeholder="e.g. mother, neighbour"
-            />
-            <Notice text="The patient should be at the pickup point you confirmed above." tone="info" />
-          </Card>
-        ) : null}
-      </View>
-
-      <View style={styles.section}>
-        <AppInput
-          label="Phone for dispatch to call"
-          icon="call-outline"
-          value={callbackPhone}
-          onChangeText={setCallbackPhone}
-          keyboardType="phone-pad"
-          autoCapitalize="none"
-          placeholder="Your contact number"
-        />
-      </View>
-
-      <Pressable
-        onPress={() => setShowOptional((value) => !value)}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: showOptional }}
-        accessibilityLabel={showOptional ? 'Hide optional details' : 'Add optional details'}
-        style={[styles.optionalToggle, { borderColor: t.colors.border, borderRadius: t.radius.md }]}
-      >
-        <View>
-          <AppText variant="bodyStrong">Optional details for the crew</AppText>
-          <AppText variant="caption" color="textMuted">
-            What happened, consciousness, breathing and notes.
+            })
+          )}
+          <SecondaryButton
+            label="Find ambulances again"
+            icon="refresh-outline"
+            size="sm"
+            onPress={fleetState.reload}
+            loading={fleetState.loading && Boolean(fleetState.data)}
+          />
+          <AppText variant="micro" color="textMuted">
+            Final fare is set by MediMove. No price is sent with your request.
           </AppText>
         </View>
-        <Ionicons name={showOptional ? 'chevron-up' : 'chevron-down'} size={20} color={t.colors.textMuted} />
-      </Pressable>
+      </BottomSheet>
 
-      {showOptional ? (
-        <Card style={styles.card}>
+      <BottomSheet
+        visible={categorySheetOpen}
+        onClose={() => setCategorySheetOpen(false)}
+        title="What kind of help?"
+        subtitle="This helps the crew prepare."
+      >
+        <View style={styles.choiceWrap}>
+          {EMERGENCY_CATEGORIES.map((value) => (
+            <ChoiceCard
+              key={value}
+              icon={CATEGORY_ICONS[value]}
+              label={emergencyCategoryLabel(value)}
+              selected={category === value}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {})
+                setCategory(value)
+                setCategorySheetOpen(false)
+              }}
+              style={styles.choiceHalf}
+            />
+          ))}
+        </View>
+      </BottomSheet>
+
+      <BottomSheet
+        visible={whoSheetOpen}
+        onClose={() => setWhoSheetOpen(false)}
+        title="Who is going?"
+        subtitle="We use this to call the right person."
+      >
+        <View style={styles.sheetList}>
+          {sheetError ? <Notice text={sheetError} tone="danger" /> : null}
+          <WhoFields
+            isForSelf={isForSelf}
+            setIsForSelf={setIsForSelf}
+            callbackPhone={callbackPhone}
+            setCallbackPhone={setCallbackPhone}
+            patientName={patientName}
+            setPatientName={setPatientName}
+            patientPhone={patientPhone}
+            setPatientPhone={setPatientPhone}
+            relationship={relationship}
+            setRelationship={setRelationship}
+          />
+          <PrimaryButton label="Done" onPress={closeWhoSheet} />
+        </View>
+      </BottomSheet>
+
+      <BottomSheet
+        visible={detailsSheetOpen}
+        onClose={() => setDetailsSheetOpen(false)}
+        title="Details for the crew"
+        subtitle="All of this is optional."
+      >
+        <View style={styles.sheetList}>
           <AppInput
-            label="What happened"
+            label="What happened?"
             value={whatHappened}
             onChangeText={setWhatHappened}
-            placeholder="Brief description"
+            placeholder="Example: fell down the stairs"
             multiline
             numberOfLines={3}
           />
-          <View style={styles.question}>
+          <View style={styles.section}>
             <AppText variant="label" color="textMuted">
-              Patient conscious
+              IS THE PATIENT AWAKE?
             </AppText>
             <View style={styles.chipRow}>
-              {YES_NO_OPTIONS.map((option) => (
+              {CONSCIOUS_OPTIONS.map((option) => (
                 <Chip
                   key={option.value}
                   label={option.label}
@@ -599,12 +1171,12 @@ function RequestContent() {
               ))}
             </View>
           </View>
-          <View style={styles.question}>
+          <View style={styles.section}>
             <AppText variant="label" color="textMuted">
-              Breathing normally
+              ARE THEY BREATHING WELL?
             </AppText>
             <View style={styles.chipRow}>
-              {YES_NO_OPTIONS.map((option) => (
+              {BREATHING_OPTIONS.map((option) => (
                 <Chip
                   key={option.value}
                   label={option.label}
@@ -615,45 +1187,59 @@ function RequestContent() {
             </View>
           </View>
           <AppInput
-            label="Crew notes"
+            label="Anything else the crew should know?"
             value={crewNotes}
             onChangeText={setCrewNotes}
-            placeholder="Anything else the crew should know"
+            placeholder="Example: gate is locked, call on arrival"
             multiline
             numberOfLines={3}
           />
-        </Card>
-      ) : null}
-
-      {isEmergency ? (
-        <Notice text="Do not wait for these details to call local emergency services if life is in danger." tone="warning" />
-      ) : null}
-    </Screen>
+          <PrimaryButton label="Done" onPress={() => setDetailsSheetOpen(false)} />
+        </View>
+      </BottomSheet>
+    </>
   )
 }
 
 const styles = StyleSheet.create({
   content: { gap: 16, paddingBottom: 24 },
-  headerBlock: { gap: 4 },
+  headerBlock: { gap: 6 },
+  stack: { gap: 14 },
   card: { gap: 14 },
-  section: { gap: 12 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  section: { gap: 6 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  optionList: { gap: 10 },
+  choiceWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  choiceRow: { flexDirection: 'row', gap: 10 },
+  choiceCard: {
+    minHeight: 84,
+    flexBasis: '47%',
+    flexGrow: 1,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+    gap: 10,
+    padding: 14,
+    borderWidth: 1,
+  },
+  choiceHalf: { flexBasis: '47%', flexGrow: 1 },
+  grow: { flexBasis: 0, flexGrow: 1 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   cardHeading: { flex: 1, gap: 2 },
-  question: { gap: 8 },
-  optionalToggle: {
-    minHeight: 64,
+  summaryCard: { gap: 14 },
+  summaryRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  summaryText: { flex: 1, gap: 1 },
+  detailsRow: {
+    minHeight: 72,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     gap: 12,
-    paddingHorizontal: 14,
-    borderWidth: StyleSheet.hairlineWidth,
+    padding: 14,
+    borderWidth: 1,
   },
-  footerInner: { gap: 10 },
+  detailsIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  detailsText: { flex: 1, gap: 2 },
+  sheetList: { gap: 12 },
+  footerInner: { gap: 6 },
 })
 
 export default function RequestScreen() {

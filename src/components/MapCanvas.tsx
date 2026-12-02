@@ -2,7 +2,7 @@ import { TrackingMap } from './TrackingMap'
 import type { MapCanvasProps } from './MapCanvas.types'
 
 /**
- * Web uses the schematic projection because the native Mapbox SDK is not
+ * Web uses a schematic projection because the Mapbox native SDK is not
  * available there. The "PREVIEW" caption makes it explicit that this is not a
  * live tile map; pickup still requires a confirmed address, landmark or pin.
  */

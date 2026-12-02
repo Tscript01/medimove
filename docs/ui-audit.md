@@ -24,7 +24,7 @@ From `package.json`:
 | Native chrome | `react-native-screens ~4.30.1`, `react-native-safe-area-context ~5.11.1`, `expo-status-bar ~58.0.5`, `expo-system-ui ~58.0.7`. |
 | Feedback | `expo-haptics ~58.0.8` used in app code; not in shared primitives. |
 | Materials | `expo-glass-effect ~58.0.5` installed but unused; `expo-blur` not installed. |
-| Maps | `@rnmapbox/maps 10.3.19`, `@rnmapbox/navigation ^0.1.2`. |
+| Maps | `@rnmapbox/maps 10.3.19` (Mapbox on Android and iOS); web keeps a labelled schematic preview. |
 | Other | `axios`, `zustand`, `expo-font`, `expo-image`, `expo-location`, `expo-secure-store`, `expo-web-browser`. |
 | Config | `app.json:9` forces `userInterfaceStyle: "light"`; `app.json:20` disables Android predictive back; `app.json:6` locks portrait. |
 
@@ -155,8 +155,8 @@ Per the handoff, the UI must never claim a dispatch was sent without backend ack
 
 | Concern | Evidence | Fix / mitigation | Cost |
 |---|---|---|---|
-| Mapbox vector tiles, 3D buildings, pitched follow camera, and 1200ms easing on the live emergency screen. | `MapCanvas.native.tsx:162-173,210-232,260-307`; `booking/[id].tsx:326-337` | Gate decorative extras (3D buildings, camera easing/pitch) behind a simple device/quality or reduce-motion check; keep the map and polling intact. | Low–Medium |
-| Per-frame JS marker interpolation via `requestAnimationFrame`. | `MapCanvas.native.tsx:66-89` | Use Reanimated/native driver for transform/opacity, or reduce update frequency; keep UI-thread work out of the render loop. | Medium |
+| Map tiles, 3D buildings, pitched follow camera, and 900ms easing on the live emergency screen. | `NativeMap.tsx` (`mm-3d-buildings`, follow effect); `MapPanel.tsx` full-screen map | The 3D view is a user toggle now, so it can be turned off, and the flat camera keeps the same data. Reduce motion should still default it to flat; keep the map and polling intact. | Low–Medium |
+| Ambulance pin jumps to each accepted fix instead of gliding. | `NativeMap.tsx` (`PointAnnotation`, no coordinate animation in 10.x) | The camera eases between fixes, so motion still reads smoothly without inventing positions. `__experimental.MovePointShapeAnimator` could interpolate later; server fixes stay authoritative. | Low |
 | 3s tracking poll and 10s active-request poll cause repeated map/route recomputation. | `booking/[id].tsx:56,164-171,182-240`; `(tabs)/index.tsx:117-121` | Memoize derived map props and only recompute route/focus when coordinates actually change. Do not change polling intervals or data. | Medium |
 | All lists are unvirtualized. | See section 4 “Lists” | Use `FlatList`/`SectionList` for growing collections; preserve card visuals. | Low–Medium |
 | Skeleton pulse creates one animation per line. | `Skeleton.tsx:14-25` | Share one animation driver or respect reduce motion; no visual redesign needed. | Low |

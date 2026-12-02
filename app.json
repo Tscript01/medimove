@@ -25,19 +25,9 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      "@rnmapbox/maps",
       "expo-router",
-      [
-        "@rnmapbox/maps",
-        {
-          "RNMapboxMapsVersion": "11.33.0"
-        }
-      ],
-      [
-        "@rnmapbox/navigation",
-        {
-          "RNMapboxNavigationVersion": "3.33.0"
-        }
-      ],
+      "expo-notifications",
       [
         "expo-splash-screen",
         {
@@ -54,7 +44,8 @@
         }
       ],
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-image"
     ],
     "experiments": {
       "typedRoutes": true,

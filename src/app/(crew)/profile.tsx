@@ -2,17 +2,17 @@ import * as Haptics from 'expo-haptics'
 import { useState } from 'react'
 import { Alert, Pressable, RefreshControl, StyleSheet, View } from 'react-native'
 import {
+  AppHeader,
   AppInput,
   AppText,
+  Avatar,
   Badge,
   Button,
   Card,
   ErrorState,
   LoadingState,
   Notice,
-  PrimaryButton,
   Screen,
-  SecondaryButton,
 } from '@/components/ui'
 import { useAsync } from '@/hooks/useAsync'
 import { useSafeNavigation } from '@/hooks/useSafeNavigation'
@@ -81,7 +81,7 @@ function CrewDetailsCard({
   return (
     <Card>
       <AppText variant="heading">Crew details</AppText>
-      <AppText variant="caption" color="textMuted">
+      <AppText variant="caption" color="textMuted" style={styles.spaced}>
         Verification is controlled by an administrator. Editing these details cannot verify your account.
       </AppText>
       {error ? <Notice tone="danger" text={error} /> : null}
@@ -99,7 +99,7 @@ function CrewDetailsCard({
         placeholder={crew?.yearsExperience != null ? String(crew.yearsExperience) : 'Not provided'}
         keyboardType="number-pad"
       />
-      <PrimaryButton
+      <Button
         label="Save details"
         onPress={() => void save()}
         loading={saving}
@@ -167,41 +167,92 @@ export default function CrewProfileScreen() {
   }
 
   const error = profileState.error ?? documentsState.error
+  const statusTone =
+    crew?.status === 'ACTIVE'
+      ? 'success'
+      : crew?.status === 'SUSPENDED' || crew?.status === 'DEACTIVATED'
+        ? 'danger'
+        : 'warning'
+  const verificationTone =
+    crew?.verificationStatus === 'VERIFIED'
+      ? 'success'
+      : crew?.verificationStatus === 'REJECTED'
+        ? 'danger'
+        : 'warning'
+
+  const header = (
+    <AppHeader
+      title="Crew profile"
+      subtitle={user?.fullName ?? 'Crew member'}
+      showBack
+      right={
+        <Badge
+          label={crew ? titleCase(crew.verificationStatus) : 'Pending'}
+          tone={verificationTone}
+          icon={crew?.verificationStatus === 'VERIFIED' ? 'checkmark-circle-outline' : 'time-outline'}
+        />
+      }
+    />
+  )
 
   return (
     <Screen
+      scroll
+      header={header}
       refreshControl={
         <RefreshControl
           refreshing={profileState.refreshing || documentsState.refreshing}
           onRefresh={refreshAll}
+          tintColor={t.colors.primary}
         />
       }
       contentStyle={styles.content}
     >
       <Card>
-        <AppText variant="heading">{user?.fullName ?? 'Crew member'}</AppText>
-        <AppText variant="caption" color="textMuted">
-          {user?.email ?? ''}
-        </AppText>
+        <View style={styles.hero}>
+          <Avatar name={user?.fullName ?? 'Crew member'} size={56} />
+          <View style={styles.heroText}>
+            <AppText variant="heading">{user?.fullName ?? 'Crew member'}</AppText>
+            <AppText variant="caption" color="textMuted">
+              {user?.email ?? ''}
+            </AppText>
+            {crew?.crewRole ? (
+              <AppText variant="micro" color="textFaint">
+                {titleCase(crew.crewRole)}
+              </AppText>
+            ) : null}
+          </View>
+        </View>
         <View style={styles.badges}>
-          <Badge
-            label={crew ? titleCase(crew.status) : 'Status unknown'}
-            tone={crew?.status === 'ACTIVE' ? 'success' : 'warning'}
-          />
-          <Badge
-            label={crew ? titleCase(crew.verificationStatus) : 'Verification unknown'}
-            tone={crew?.verificationStatus === 'VERIFIED' ? 'success' : 'warning'}
-            icon={crew?.verificationStatus === 'VERIFIED' ? 'checkmark-circle-outline' : 'time-outline'}
-          />
+          <Badge label={crew ? titleCase(crew.status) : 'Status unknown'} tone={statusTone} />
+          <Badge label={crew ? titleCase(crew.verificationStatus) : 'Verification unknown'} tone={verificationTone} />
           <Badge
             label={crew ? titleCase(crew.availability) : 'Availability unknown'}
             tone={crew?.availability === 'AVAILABLE' || crew?.availability === 'ON_DUTY' ? 'primary' : 'neutral'}
           />
         </View>
-        {crew?.crewRole ? (
-          <AppText variant="caption" color="textMuted" style={styles.spaced}>
-            Role: {titleCase(crew.crewRole)}
-          </AppText>
+        <View style={styles.profileFacts}>
+          <View style={styles.profileFact}>
+            <AppText variant="micro" color="textFaint">
+              Vehicle
+            </AppText>
+            <AppText variant="label">{crew?.assignedAmbulanceId ?? 'Not assigned'}</AppText>
+          </View>
+          <View style={styles.profileFact}>
+            <AppText variant="micro" color="textFaint">
+              Verified
+            </AppText>
+            <AppText variant="label">{crew?.verifiedAt ? formatDate(crew.verifiedAt) : 'Not verified'}</AppText>
+          </View>
+        </View>
+        {crew?.deactivationReason ? (
+          <Notice tone="danger" text={crew.deactivationReason} />
+        ) : null}
+        {crew && crew.verificationStatus !== 'VERIFIED' ? (
+          <Notice
+            tone="warning"
+            text="Your account is not verified. Availability stays locked until an administrator verifies it."
+          />
         ) : null}
       </Card>
 
@@ -221,7 +272,7 @@ export default function CrewProfileScreen() {
 
       <Card>
         <AppText variant="heading">Documents</AppText>
-        <AppText variant="caption" color="textMuted">
+        <AppText variant="caption" color="textMuted" style={styles.spaced}>
           Submission sets status to PENDING. Only an administrator can approve a document.
         </AppText>
         <View style={styles.docTypes}>
@@ -261,9 +312,10 @@ export default function CrewProfileScreen() {
           autoCapitalize="none"
           autoCorrect={false}
         />
-        <SecondaryButton
+        <Button
           label="Submit document"
           icon="cloud-upload-outline"
+          variant="secondary"
           onPress={() => void submitDocument()}
           loading={submitting}
           disabled={submitting || !crew}
@@ -303,9 +355,13 @@ export default function CrewProfileScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: 16, paddingBottom: 24 },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
+  content: { gap: 16, paddingBottom: 8 },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroText: { flex: 1, gap: 2 },
   spaced: { marginTop: 8 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 14 },
+  profileFacts: { flexDirection: 'row', gap: 12, marginTop: 14 },
+  profileFact: { flex: 1, gap: 3 },
   docTypes: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginVertical: 8 },
   docChip: { paddingHorizontal: 10, paddingVertical: 7, maxWidth: '48%' },
   documents: { gap: 10, marginTop: 16 },

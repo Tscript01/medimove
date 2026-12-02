@@ -6,9 +6,9 @@ import { Ionicons } from '@expo/vector-icons'
 import { StyleSheet, View } from 'react-native'
 
 const FEATURES = [
-  { icon: 'medical', title: 'Emergency transport', detail: 'Request help from your current location.' },
-  { icon: 'navigate', title: 'Live trip tracking', detail: 'Follow your ambulance and receive status updates.' },
-  { icon: 'shield-checkmark-outline', title: 'Health reserve', detail: 'Manage funds and HMO benefits in one place.' },
+  { icon: 'medical', title: 'Get an ambulance', detail: 'Ask for help from where you are.' },
+  { icon: 'navigate', title: 'See it coming', detail: 'Follow the ambulance on the map.' },
+  { icon: 'shield-checkmark-outline', title: 'Health wallet', detail: 'Keep money ready for health care.' },
 ] as const
 
 export default function WelcomeScreen() {
@@ -20,9 +20,9 @@ export default function WelcomeScreen() {
       <View style={styles.top}>
         <BrandMark />
         <View style={styles.heroCopy}>
-          <AppText variant="title">Help is closer than you think.</AppText>
+          <AppText variant="title">Get help fast.</AppText>
           <AppText variant="body" color="textMuted">
-            MediMove connects you to emergency transport, live trip updates, and your health reserve.
+            Book an ambulance, see it coming on the map, and keep your health money in one place.
           </AppText>
         </View>
       </View>
@@ -50,7 +50,7 @@ export default function WelcomeScreen() {
 
       <View style={styles.actions}>
         <PrimaryButton
-          label="Create an account"
+          label="Create account"
           size="lg"
           icon="person-add-outline"
           onPress={() => navigation.navigate('/(auth)/register')}
@@ -61,7 +61,7 @@ export default function WelcomeScreen() {
           onPress={() => navigation.navigate('/(auth)/login')}
         />
         <AppText variant="caption" color="textFaint" center>
-          Your details are used only to coordinate transport and care.
+          We only use your details to arrange your trip and care.
         </AppText>
       </View>
     </Screen>

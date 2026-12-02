@@ -8,11 +8,13 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  useWindowDimensions,
   View,
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { RoleGate } from '@/components/RoleGate'
-import { MapCanvas, type MapFocus, type MapMarker } from '@/components/MapCanvas'
+import type { MapFocus, MapMarker } from '@/components/MapCanvas'
+import { MapPanel } from '@/components/MapPanel'
 import {
   AmbulanceStatusCard,
   AppText,
@@ -28,6 +30,7 @@ import {
   StatusBadge,
 } from '@/components/ui'
 import { useAsync } from '@/hooks/useAsync'
+import { useBookingLiveTracking } from '@/hooks/useBookingLiveTracking'
 import { useRequesterLocationSharing } from '@/hooks/useRequesterLocationSharing'
 import { useSafeNavigation } from '@/hooks/useSafeNavigation'
 import { bookingService } from '@/services/booking.service'
@@ -114,6 +117,10 @@ function LiveTrackingContent() {
   const navigation = useSafeNavigation()
   const t = useAppTheme()
   const insets = useSafeAreaInsets()
+  const { height: windowHeight } = useWindowDimensions()
+  // Give the map most of the top of the screen, like a ride-hailing app, while
+  // keeping the trip sheet reachable on small phones.
+  const mapHeight = Math.min(420, Math.max(300, Math.round(windowHeight * 0.45)))
 
   const bookingState = useAsync(() => bookingService.get(id), [id])
   const { refresh: refreshBooking, refreshing: bookingRefreshing } = bookingState
@@ -170,6 +177,16 @@ function LiveTrackingContent() {
     const interval = setInterval(() => void pollTracking(), POLL_MS)
     return () => clearInterval(interval)
   }, [id, status, pollTracking])
+
+  // Socket.IO is an instant "refetch now" hint. live/stale/ETA still come from
+  // the REST tracking response, never from the realtime payload.
+  const onLiveTrackingUpdate = useCallback(() => {
+    void pollTracking()
+  }, [pollTracking])
+  useBookingLiveTracking(
+    id && !(status && TERMINAL.includes(status)) ? id : null,
+    onLiveTrackingUpdate,
+  )
 
   const refreshAll = useCallback(
     (withFeedback = false) => {
@@ -308,7 +325,7 @@ function LiveTrackingContent() {
     return (
       <Screen>
         <ErrorState
-          title="Booking unavailable"
+          title="We can't open this trip"
           message={bookingState.error ?? 'This request could not be found.'}
           actionLabel="Go back"
           onAction={() => navigation.back()}
@@ -323,11 +340,12 @@ function LiveTrackingContent() {
 
   return (
     <Screen padded={false} safeTop={false}>
-      <View style={styles.mapArea}>
-        <MapCanvas
+      <View style={[styles.mapArea, { height: mapHeight }]}>
+        <MapPanel
+          title={meta.title}
           markers={markers}
           route={route}
-          height={320}
+          height={mapHeight}
           caption={mapCaption}
           focus={liveFocus}
           accessibilityLabel={
@@ -336,7 +354,16 @@ function LiveTrackingContent() {
               : 'Map showing the ambulance last reported position, your moving location when shared, pickup and destination'
           }
         />
-        <View style={[styles.mapHeader, { backgroundColor: t.colors.bgElevated, borderRadius: t.radius.lg }]}>
+        <View
+          style={[
+            styles.mapHeader,
+            {
+              top: insets.top + 10,
+              backgroundColor: t.colors.bgElevated,
+              borderRadius: t.radius.lg,
+            },
+          ]}
+        >
           <View style={styles.mapHeaderText}>
             <AppText variant="micro" color="textMuted">
               {booking.reference}
@@ -399,14 +426,14 @@ function LiveTrackingContent() {
 
           {location && !locationIsLive ? (
             <Notice
-              text={`Live updates are unavailable. Showing the last known position recorded ${formatDateTime(location.recordedAt)}.`}
+              text={`Live location is off right now. This is the last place we saw them, at ${formatDateTime(location.recordedAt)}.`}
               tone="warning"
             />
           ) : null}
 
           {!location && tracking ? (
             <Notice
-              text="The crew's location has not been shared yet. Status updates will still appear here."
+              text="The crew has not shared their location yet. You will still see status updates here."
               tone="info"
             />
           ) : null}
@@ -414,21 +441,21 @@ function LiveTrackingContent() {
           {canShareMoving ? (
             <Card style={styles.card}>
               <View style={styles.cardHeaderRow}>
-                <AppText variant="heading">Moving pickup</AppText>
+                <AppText variant="heading">Meeting the crew somewhere else?</AppText>
                 <Badge
                   label={movingSharing.active ? 'Sharing on' : 'Not sharing'}
                   tone={movingSharing.active ? 'success' : 'neutral'}
                 />
               </View>
               <AppText variant="caption" color="textMuted">
-                If you are in another vehicle, share your location so the crew can meet you on the way.
-                Updates are sent only while this screen is open. If you are in immediate danger, call
-                local emergency services too.
+                If you are travelling in another car, share your location so the crew can find you on the
+                way. Sharing works only while this screen is open. If you are in danger, call emergency
+                services too.
               </AppText>
 
               {movingSharing.starting ? (
                 <AppText variant="caption" color="textMuted">
-                  Starting location sharing…
+                  Getting your location…
                 </AppText>
               ) : null}
               {movingSharing.error ? <Notice text={movingSharing.error} tone="warning" /> : null}
@@ -440,16 +467,16 @@ function LiveTrackingContent() {
                 />
               ) : movingSharing.active ? (
                 <AppText variant="caption" color="textMuted">
-                  Waiting for your first location update.
+                  Waiting for your phone&apos;s location…
                 </AppText>
               ) : null}
               {movingSharing.active && requesterFix && !requesterFixIsLive ? (
-                <Notice text="Your last shared position is no longer live. Keep this screen open or stop sharing." tone="warning" />
+                <Notice text="Your shared location is old now. Keep this screen open, or stop sharing." tone="warning" />
               ) : null}
 
               {movingSharingConsent ? (
                 <SecondaryButton
-                  label="Stop sharing my location"
+                  label="Stop sharing"
                   icon="locate-outline"
                   onPress={() => {
                     Haptics.selectionAsync().catch(() => {})
@@ -458,7 +485,7 @@ function LiveTrackingContent() {
                 />
               ) : (
                 <PrimaryButton
-                  label="Share my moving location"
+                  label="Share where I am"
                   icon="navigate-outline"
                   onPress={() => {
                     Haptics.selectionAsync().catch(() => {})
@@ -470,21 +497,21 @@ function LiveTrackingContent() {
           ) : null}
 
           <View style={styles.statsRow}>
-            <StatTile icon="time-outline" label="ETA" value={etaValue} />
+            <StatTile icon="time-outline" label="Arrives in" value={etaValue} />
             <StatTile
               icon="analytics-outline"
-              label="Remaining"
+              label="Distance left"
               value={
                 tracking?.isLive && tracking.distanceRemainingKm != null
                   ? formatDistance(tracking.distanceRemainingKm)
                   : '—'
               }
             />
-            <StatTile icon="wallet-outline" label="Fare" value={formatNaira(booking.estimatedFare)} />
+            <StatTile icon="wallet-outline" label="Price" value={formatNaira(booking.estimatedFare)} />
           </View>
 
           <Card style={styles.card}>
-            <AppText variant="heading">Trip details</AppText>
+            <AppText variant="heading">Your trip</AppText>
             <DetailRow icon="location-outline" label="Pickup" value={booking.pickupAddress || 'Your location'} />
             <DetailRow icon="business-outline" label="Destination" value={booking.destAddress || 'Destination'} />
             <DetailRow
@@ -496,17 +523,17 @@ function LiveTrackingContent() {
             {location?.recordedAt ? (
               <DetailRow
                 icon="locate-outline"
-                label="Location at"
+                label="Crew seen at"
                 value={`${formatDateTime(location.recordedAt)}${locationIsLive ? '' : ' (last known)'}`}
               />
             ) : null}
             {tracking?.nextWaypoint?.address ? (
-              <DetailRow icon="navigate-outline" label="Heading to" value={tracking.nextWaypoint.address} />
+              <DetailRow icon="navigate-outline" label="Going to" value={tracking.nextWaypoint.address} />
             ) : null}
           </Card>
 
           <Card style={styles.card}>
-            <AppText variant="heading">Assigned crew</AppText>
+            <AppText variant="heading">Your crew</AppText>
             {booking.provider ? (
               <AmbulanceStatusCard
                 name={booking.provider.name}
@@ -530,7 +557,7 @@ function LiveTrackingContent() {
                 }
               />
             ) : (
-              <Notice text="A crew is being assigned. We'll update this automatically." tone="info" />
+              <Notice text="We are finding a crew. This page updates itself." tone="info" />
             )}
           </Card>
 
@@ -610,7 +637,7 @@ function LiveTrackingContent() {
         onClose={() => setCancelOpen(false)}
         title="Cancel this request?"
         subtitle={booking.reference}
-        message="The assigned ambulance will be released. This cannot be undone."
+        message="The crew will be told to stop coming. This cannot be undone."
         confirmLabel="Cancel request"
         cancelLabel="Keep request"
         destructive
@@ -621,9 +648,9 @@ function LiveTrackingContent() {
       <ConfirmationSheet
         visible={movingSharePromptOpen}
         onClose={() => setMovingSharePromptOpen(false)}
-        title="Share your moving location?"
+        title="Share where you are?"
         subtitle="For this ambulance request"
-        message="The assigned crew will see where you are so they can meet you on the way. Sharing runs only while this screen is open, and you can stop at any time."
+        message="The crew will see where you are, so they can meet you on the way. Sharing works only while this screen is open. You can stop at any time."
         confirmLabel="Start sharing"
         cancelLabel="Not now"
         onConfirm={() => {
@@ -667,10 +694,9 @@ function DetailRow({ icon, label, value }: { icon: ComponentProps<typeof Ionicon
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  mapArea: { height: 320, paddingHorizontal: 20, paddingTop: 8 },
+  mapArea: { paddingHorizontal: 20, paddingTop: 8 },
   mapHeader: {
     position: 'absolute',
-    top: 18,
     left: 32,
     right: 32,
     flexDirection: 'row',

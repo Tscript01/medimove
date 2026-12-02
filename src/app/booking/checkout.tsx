@@ -208,8 +208,8 @@ function CheckoutContent() {
       <Screen>
         <EmptyState
           icon="alert-circle-outline"
-          title="Checkout unavailable"
-          message={state.error ?? 'This booking could not be found.'}
+          title="We can't open payment"
+          message={state.error ?? 'We could not find this trip.'}
           actionLabel="Try again"
           onAction={state.reload}
         />
@@ -225,11 +225,11 @@ function CheckoutContent() {
       </AppText>
     ) : balanceKobo !== null ? (
       <AppText variant="caption" color={canPayWithWallet ? 'success' : 'warning'}>
-        {formatNaira(balanceKobo)} available{canPayWithWallet ? '' : ` · ${formatNaira(shortfall)} short`}
+        {formatNaira(balanceKobo)} in your wallet{canPayWithWallet ? '' : ` · ${formatNaira(shortfall)} short`}
       </AppText>
     ) : (
       <AppText variant="caption" color="warning">
-        Balance unavailable — you can still try
+        We can&apos;t show your balance right now. You can still try.
       </AppText>
     )
 
@@ -238,11 +238,11 @@ function CheckoutContent() {
       ? 'Processing wallet payment…'
       : 'Opening secure checkout…'
     : !method
-      ? 'Select a payment method'
+      ? 'Choose how to pay'
       : method === 'wallet' && balanceState.loading && balanceKobo === null
         ? 'Checking balance…'
         : method === 'wallet' && !canPayWithWallet
-          ? 'Top up wallet to continue'
+          ? 'Add money to your wallet'
           : `Pay ${formatNaira(fare)}`
 
   return (
@@ -260,14 +260,14 @@ function CheckoutContent() {
             onPress={() => void confirmPayment()}
           />
           <AppText variant="micro" color="textFaint" center style={styles.footerNote}>
-            Payments are processed securely. We never store your card details.
+            Your payment is secure. We do not keep your card details.
           </AppText>
         </View>
       }
     >
-      <AppText variant="title">Checkout</AppText>
+      <AppText variant="title">Pay for your trip</AppText>
       <AppText variant="body" color="textMuted" style={styles.subtitle}>
-        Review your trip and choose how to pay.
+        Check the details, then choose how to pay.
       </AppText>
 
       <Card style={styles.summary}>
@@ -308,7 +308,7 @@ function CheckoutContent() {
 
         <View style={[styles.amountBlock, { borderTopColor: t.colors.border }]}>
           <AppText variant="caption" color="textMuted">
-            Amount due
+            Amount to pay
           </AppText>
           <AppText variant="display" color="primary">
             {formatNaira(fare)}
@@ -317,7 +317,7 @@ function CheckoutContent() {
       </Card>
 
       <View style={styles.sectionWrap}>
-        <SectionHeader title="Payment method" subtitle="Choose one option to continue" />
+        <SectionHeader title="How do you want to pay?" subtitle="Pick one." />
       </View>
 
       <View style={styles.methods} accessibilityRole="radiogroup" accessibilityLabel="Payment method">
@@ -326,8 +326,8 @@ function CheckoutContent() {
           icon="wallet-outline"
           iconBg="successSoft"
           iconFg="success"
-          title="Health wallet"
-          description="Pay instantly from your balance"
+          title="Wallet"
+          description="Pay from the money in your wallet"
           detail={walletDetail}
           onPress={() => {
             setError(null)
@@ -340,8 +340,8 @@ function CheckoutContent() {
           icon="card-outline"
           iconBg="infoSoft"
           iconFg="info"
-          title="Interswitch gateway"
-          description="Debit or credit card, or bank transfer"
+          title="Card or bank transfer"
+          description="Debit card, credit card or bank transfer"
           detail={
             <AppText variant="caption" color="textFaint">
               Secured by Interswitch
@@ -358,7 +358,7 @@ function CheckoutContent() {
         <View style={styles.inlineNotice}>
           <Notice
             tone="warning"
-            text={`You need ${formatNaira(shortfall)} more to pay with your wallet.`}
+            text={`Add ${formatNaira(shortfall)} more to pay from your wallet.`}
             actionLabel="Top up"
             onAction={() => navigation.navigate('/(tabs)/wallet')}
           />
@@ -372,7 +372,7 @@ function CheckoutContent() {
       ) : null}
 
       <View style={styles.cashNote}>
-        <Notice tone="info" text="Paying cash? The crew records it when they arrive — no action needed here." />
+        <Notice tone="info" text="Paying cash? The crew records it when they arrive. You do not need to do anything here." />
       </View>
     </Screen>
   )

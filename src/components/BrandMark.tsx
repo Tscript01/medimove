@@ -16,7 +16,7 @@ export function BrandMark({ compact = false }: { compact?: boolean }) {
           MediMove
         </AppText>
         <AppText variant="caption" color="textMuted" center>
-          Emergency dispatch &amp; health reserve
+          Ambulance help &amp; health wallet
         </AppText>
       </View>
     </View>

@@ -24,7 +24,7 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false)
 
   const handleLogin = async () => {
-    const nextEmailError = email.trim() ? null : 'Enter your email address.'
+    const nextEmailError = email.trim() ? null : 'Enter your email.'
     const nextPasswordError = password ? null : 'Enter your password.'
     setEmailError(nextEmailError)
     setPasswordError(nextPasswordError)
@@ -38,7 +38,7 @@ export default function LoginScreen() {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
       navigation.replace(homeForRole(res.user.role))
     } catch (err) {
-      setFormError((err as Error).message || 'Unable to sign in. Check your details and try again.')
+      setFormError((err as Error).message || 'We could not sign you in. Check your email and password, then try again.')
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
     } finally {
       setLoading(false)
@@ -61,9 +61,9 @@ export default function LoginScreen() {
         </View>
 
         <View style={styles.heroCopy}>
-          <AppText variant="display">Welcome back</AppText>
+          <AppText variant="display">Sign in</AppText>
           <AppText variant="body" color="textMuted">
-            Sign in to request an ambulance and manage your health reserve.
+            Use your email and password to open your account.
           </AppText>
         </View>
       </View>
@@ -81,7 +81,7 @@ export default function LoginScreen() {
       >
         <View style={styles.fields}>
           <AppInput
-            label="Email address"
+            label="Email"
             icon="mail-outline"
             value={email}
             onChangeText={(value) => {
@@ -128,13 +128,13 @@ export default function LoginScreen() {
         <View style={styles.security}>
           <Ionicons name="lock-closed-outline" size={13} color={t.colors.textFaint} />
           <AppText variant="micro" color="textFaint">
-            Your session is stored securely on this device.
+            Your sign-in is saved safely on this phone.
           </AppText>
         </View>
 
         <View style={styles.createAccount}>
           <AppText variant="caption" color="textMuted">
-            New to MediMove?
+            No account yet?
           </AppText>
           <Pressable
             onPress={() => navigation.navigate('/(auth)/register')}
@@ -145,7 +145,7 @@ export default function LoginScreen() {
             style={({ pressed }) => [styles.link, pressed && styles.linkPressed]}
           >
             <AppText variant="button" color="secondary">
-              Create account
+              Create one
             </AppText>
           </Pressable>
         </View>

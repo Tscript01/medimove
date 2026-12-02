@@ -59,7 +59,7 @@ export default function HomeScreen() {
     try {
       const permission = await Location.requestForegroundPermissionsAsync()
       if (permission.status !== 'granted') {
-        setLocationNote('Location permission is off. Choose a pickup point manually.')
+        setLocationNote('Location is off. Tap "Choose location" to set where you are.')
         return
       }
 
@@ -69,19 +69,19 @@ export default function HomeScreen() {
       ])
 
       if (!position) {
-        setLocationNote('No GPS fix yet. Choose a pickup point manually.')
+        setLocationNote('We cannot find your location yet. Set it below.')
         return
       }
 
       const age = Date.now() - position.timestamp
       if (age > 120_000) {
-        setLocationNote('The device location is out of date. Choose a pickup point manually.')
+        setLocationNote('Your location is old. Please set it again.')
         return
       }
 
       const latitude = position.coords.latitude
       const longitude = position.coords.longitude
-      let address = 'Current location'
+      let address = 'My current location'
 
       try {
         const response = await locationService.reverse(latitude, longitude)
@@ -92,7 +92,7 @@ export default function HomeScreen() {
 
       setPickup({ lat: latitude, lng: longitude, address, source: 'gps', confirmed: false })
     } catch {
-      setLocationNote('Location is unavailable. Choose a pickup point manually.')
+      setLocationNote('We could not find your location. Set it below.')
     } finally {
       setLocating(false)
     }
@@ -126,18 +126,16 @@ export default function HomeScreen() {
 
   const markers: MapMarker[] = useMemo(() => {
     if (!pickup) return []
-    return [{ id: 'pickup', latitude: pickup.lat, longitude: pickup.lng, kind: 'user', label: 'Pickup' }]
+    return [{ id: 'pickup', latitude: pickup.lat, longitude: pickup.lng, kind: 'user', label: 'Your location' }]
   }, [pickup])
 
   const mapCaption = pickup
     ? pickup.confirmed
-      ? 'Confirmed pickup point'
-      : 'GPS · confirm before requesting'
+      ? 'This is where we will meet you'
+      : 'Check this is the right place'
     : locating
-      ? 'Finding your location…'
-      : locationNote
-        ? 'LOCATION NEEDED'
-        : 'SET A PICKUP POINT'
+      ? 'Finding you…'
+      : 'SET YOUR LOCATION'
 
   const openRequest = (mode: 'emergency' | 'urgent' | 'routine') => {
     Haptics.selectionAsync().catch(() => {})
@@ -172,20 +170,12 @@ export default function HomeScreen() {
         <View style={styles.greeting}>
           <View style={styles.greetingText}>
             <AppText variant="caption" color="textMuted">
-              {greeting()}
+              {firstName ? `${greeting()}, ${firstName}` : greeting()}
             </AppText>
             <AppText variant="display" numberOfLines={1}>
-              {firstName ? `${firstName}, where to?` : 'Where do you need to go?'}
+              How can we help?
             </AppText>
           </View>
-          <Pressable
-            onPress={() => bookingsState.refresh()}
-            accessibilityRole="button"
-            accessibilityLabel="Refresh requests"
-            style={styles.refreshButton}
-          >
-            <Ionicons name="refresh-outline" size={20} color={t.colors.primary} />
-          </Pressable>
           <Pressable
             onPress={() => navigation.navigate('/(tabs)/profile')}
             hitSlop={8}
@@ -201,17 +191,17 @@ export default function HomeScreen() {
             markers={markers}
             height={232}
             caption={mapCaption}
-            accessibilityLabel={pickup ? `Map showing pickup at ${pickup.address}` : 'Map awaiting pickup location'}
+            accessibilityLabel={pickup ? `Map showing your location at ${pickup.address}` : 'Map waiting for your location'}
           />
           <Pressable
             onPress={openLocationPicker}
             accessibilityRole="button"
-            accessibilityLabel="Edit pickup location"
+            accessibilityLabel="Change your location"
             style={[styles.mapEdit, { backgroundColor: t.colors.bgElevated, borderRadius: t.radius.pill }]}
           >
             <Ionicons name="create-outline" size={16} color={t.colors.primary} />
             <AppText variant="label" color="primary">
-              Edit
+              Change
             </AppText>
           </Pressable>
           <Pressable
@@ -236,7 +226,7 @@ export default function HomeScreen() {
         <Pressable
           onPress={openLocationPicker}
           accessibilityRole="button"
-          accessibilityLabel={`Pickup location: ${pickup?.address ?? 'not set'}. Change pickup location`}
+          accessibilityLabel={`Your location: ${pickup?.address ?? 'not set'}. Tap to change it`}
           style={[styles.pickupRow, { backgroundColor: t.colors.surface, borderColor: t.colors.border, borderRadius: t.radius.md }]}
         >
           <View style={[styles.pickupIcon, { backgroundColor: t.colors.primarySoft, borderRadius: t.radius.sm }]}>
@@ -244,10 +234,10 @@ export default function HomeScreen() {
           </View>
           <View style={styles.pickupText}>
             <AppText variant="label" color="textMuted">
-              PICKUP
+              YOUR LOCATION
             </AppText>
-            <AppText variant="body" numberOfLines={1}>
-              {pickup?.address ?? 'Set your pickup point'}
+            <AppText variant="body" numberOfLines={2}>
+              {pickup?.address ?? 'Set where you are'}
             </AppText>
             {pickup?.landmark ? (
               <AppText variant="caption" color="textMuted" numberOfLines={1}>
@@ -255,14 +245,19 @@ export default function HomeScreen() {
               </AppText>
             ) : null}
           </View>
-          <Ionicons name="chevron-forward" size={18} color={t.colors.textFaint} />
+          <View style={styles.changeHint}>
+            <AppText variant="label" color="primary">
+              Change
+            </AppText>
+            <Ionicons name="chevron-forward" size={16} color={t.colors.primary} />
+          </View>
         </Pressable>
 
         {locationNote ? (
           <Notice
             text={locationNote}
             tone="warning"
-            actionLabel="Choose manually"
+            actionLabel="Choose location"
             onAction={openLocationPicker}
           />
         ) : null}
@@ -270,14 +265,14 @@ export default function HomeScreen() {
         {activeRequest && statusMeta ? (
           <Card
             onPress={() => navigation.navigate({ pathname: '/booking/[id]', params: { id: activeRequest.id } })}
-            accessibilityLabel={`Active request ${activeRequest.reference}, ${statusMeta.label}. Open tracking`}
+            accessibilityLabel={`Your request ${activeRequest.reference}. ${statusMeta.label}. Open it`}
             borderColor="primary"
             style={styles.activeCard}
           >
             <View style={styles.activeTop}>
               <View style={styles.activeHeading}>
                 <AppText variant="label" color="textMuted">
-                  ACTIVE REQUEST · {activeRequest.reference}
+                  YOUR REQUEST · {activeRequest.reference}
                 </AppText>
                 <AppText variant="subheading" numberOfLines={1}>
                   {statusMeta.label}
@@ -285,12 +280,13 @@ export default function HomeScreen() {
               </View>
               <StatusBadge status={activeRequest.status} />
             </View>
-            <AppText variant="caption" color="textMuted" numberOfLines={1}>
-              {activeRequest.pickupAddress || 'Your location'} → {activeRequest.destAddress || 'Destination'}
+            <AppText variant="caption" color="textMuted" numberOfLines={2}>
+              From {activeRequest.pickupAddress || 'your location'} to{' '}
+              {activeRequest.destAddress || 'the hospital'}
             </AppText>
             <View style={styles.activeFoot}>
               <AppText variant="caption" color="primary">
-                View progress
+                Open request
               </AppText>
               <Ionicons name="navigate" size={16} color={t.colors.primary} />
             </View>
@@ -300,24 +296,24 @@ export default function HomeScreen() {
         {activeJourney ? (
           <Card
             onPress={() => navigation.navigate('/journey/live')}
-            accessibilityLabel="Open your active device-only journey"
+            accessibilityLabel="Open the trip saved on this phone"
             style={styles.activeCard}
           >
             <View style={styles.activeTop}>
               <View style={styles.activeHeading}>
                 <AppText variant="label" color="textMuted">
-                  YOUR JOURNEY · ON THIS DEVICE
+                  TRIP ON THIS PHONE
                 </AppText>
                 <AppText variant="subheading" numberOfLines={1}>
                   {activeJourney.destination.name}
                 </AppText>
               </View>
-              <Badge label="Local only" tone="info" />
+              <Badge label="This phone only" tone="info" />
             </View>
             <AppText variant="caption" color="textMuted">
               {activeJourney.lastFix
-                ? `Last updated ${formatDateTime(activeJourney.lastFix.recordedAt)}`
-                : 'Waiting for location updates'}
+                ? `Updated ${formatDateTime(activeJourney.lastFix.recordedAt)}`
+                : 'Waiting for your location'}
             </AppText>
           </Card>
         ) : null}
@@ -326,70 +322,58 @@ export default function HomeScreen() {
       <View style={[styles.footer, { backgroundColor: t.colors.bgElevated, borderTopColor: t.colors.border }]}>
         {activeRequest ? (
           <PrimaryButton
-            label="View active request"
+            label="Open my request"
             icon="navigate-outline"
             onPress={() => navigation.navigate({ pathname: '/booking/[id]', params: { id: activeRequest.id } })}
           />
         ) : (
-          <EmergencyButton label="Request Emergency Ambulance" onPress={handleEmergencyPress} />
+          <>
+            <EmergencyButton label="Get ambulance now" onPress={handleEmergencyPress} />
+            <View style={styles.secondaryRow}>
+              <Pressable
+                onPress={() => setTransportSheetOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Book a non-emergency trip"
+                style={[styles.secondaryAction, { borderColor: t.colors.border, borderRadius: t.radius.md }]}
+              >
+                <Ionicons name="medical-outline" size={19} color={t.colors.primary} />
+                <AppText variant="label" color="text">
+                  Book a trip
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {})
+                  navigation.navigate('/journey/setup')
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Track my trip"
+                style={[styles.secondaryAction, { borderColor: t.colors.border, borderRadius: t.radius.md }]}
+              >
+                <Ionicons name="navigate-outline" size={19} color={t.colors.primary} />
+                <AppText variant="label" color="text">
+                  Track my trip
+                </AppText>
+              </Pressable>
+            </View>
+          </>
         )}
-
-        <View style={styles.secondaryRow}>
-          <Pressable
-            onPress={() => setTransportSheetOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Medical Transport or Checkup"
-            style={[styles.secondaryAction, { borderColor: t.colors.border, borderRadius: t.radius.md }]}
-          >
-            <Ionicons name="medical-outline" size={19} color={t.colors.primary} />
-            <AppText variant="label" color="text">
-              Medical Transport / Checkup
-            </AppText>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              Haptics.selectionAsync().catch(() => {})
-              navigation.navigate('/journey/setup')
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Track My Journey"
-            style={[styles.secondaryAction, { borderColor: t.colors.border, borderRadius: t.radius.md }]}
-          >
-            <Ionicons name="navigate-outline" size={19} color={t.colors.primary} />
-            <AppText variant="label" color="text">
-              Track My Journey
-            </AppText>
-          </Pressable>
-        </View>
-
-        {activeRequest ? (
-          <Pressable
-            onPress={() => setDuplicateWarningOpen(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Request another ambulance"
-            style={styles.quietLink}
-          >
-            <AppText variant="caption" color="textMuted">
-              Need another ambulance?
-            </AppText>
-          </Pressable>
-        ) : null}
       </View>
 
-      <BottomSheet visible={transportSheetOpen} onClose={() => setTransportSheetOpen(false)} title="Choose transport" subtitle="No severity questions for routine checkups.">
+      <BottomSheet visible={transportSheetOpen} onClose={() => setTransportSheetOpen(false)} title="What kind of trip?" subtitle="Choose one. We will ask a few simple questions next.">
         <View style={styles.sheetOptions}>
           <PrimaryButton
-            label="Urgent Medical Transport"
+            label="Urgent ambulance"
             icon="time-outline"
             onPress={() => openRequest('urgent')}
           />
           <PrimaryButton
-            label="Routine Checkup"
+            label="Checkup or appointment"
             icon="calendar-outline"
             onPress={() => openRequest('routine')}
           />
           <AppText variant="caption" color="textMuted">
-            Dispatch applies its own safety and operational rules to every request.
+            We check every request before an ambulance is sent.
           </AppText>
         </View>
       </BottomSheet>
@@ -397,10 +381,10 @@ export default function HomeScreen() {
       <ConfirmationSheet
         visible={duplicateWarningOpen}
         onClose={() => setDuplicateWarningOpen(false)}
-        title="Request already in progress"
-        message="You already have an active MediMove request. Opening another can create a duplicate."
-        confirmLabel="View active request"
-        cancelLabel="Go back"
+        title="Request already open"
+        message="You already have an ambulance request open. Track that one first so two ambulances do not come to you."
+        confirmLabel="See my request"
+        cancelLabel="Close"
         onConfirm={() => {
           setDuplicateWarningOpen(false)
           if (activeRequest) {
@@ -417,7 +401,6 @@ const styles = StyleSheet.create({
   scrollContent: { paddingHorizontal: 20, paddingTop: 8, gap: 12 },
   greeting: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   greetingText: { flex: 1, gap: 2 },
-  refreshButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   mapWrap: { position: 'relative' },
   mapEdit: {
     position: 'absolute',
@@ -448,6 +431,7 @@ const styles = StyleSheet.create({
   },
   pickupIcon: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   pickupText: { flex: 1, gap: 1 },
+  changeHint: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   activeCard: { gap: 8 },
   activeTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
   activeHeading: { flex: 1, gap: 3 },
@@ -470,6 +454,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  quietLink: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   sheetOptions: { gap: 12 },
 })

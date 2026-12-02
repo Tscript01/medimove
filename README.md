@@ -48,9 +48,20 @@ npx expo-doctor    # dependency/config diagnostics
 - **Location:** `expo-location` is configured in `app.json`. If the user denies
   permission or no GPS fix is available, Dispatch falls back to Ado-Ekiti and
   shows a notice.
-- **Tracking map:** the current map is a lightweight schematic projection of real
-  lat/lng values. It works in Expo Go, on device and on web. No Mapbox token is
-  required. A real tile map can be layered in later with a development build.
+- **Tracking map:** native builds use Mapbox (`@rnmapbox/maps`) on Android and
+  iOS. Web keeps a labelled schematic preview because the native SDK is not
+  available there. Set `EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN` and rebuild; the map
+  needs no Google Maps SDK key. Search and reverse geocoding are served by the
+  backend, not by this token.
+- **Bigger map:** every map has an expand control that opens a full-screen view
+  with the same live data, zoom buttons, a pin legend and a 3D/flat toggle.
+  "Smaller" returns to the page. The larger view never uses different data. On
+  the pickup and request screens the map itself takes at least half the screen,
+  so nearby streets and landmarks are visible before you confirm a place.
+- **Live updates:** the booking screen subscribes to Socket.IO while foregrounded
+  and re-fetches the REST tracking view when a server-stamped fix arrives. REST
+  polling remains the authoritative fallback; live/stale state and ETA are never
+  calculated on the device.
 - **Payments:** `react-native-webview` is a native module. Card/bank checkout
   therefore requires a development build (`npx expo run:android` / `run:ios`,
   or an EAS development build); it will not work inside Expo Go. Wallet payment,

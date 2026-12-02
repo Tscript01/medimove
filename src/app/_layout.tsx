@@ -2,10 +2,12 @@ import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { AppBootstrap } from '../components/AppBootstrap'
+import { usePushNotifications } from '../hooks/usePushNotifications'
 import { FONT_FAMILY, ThemeProvider, useAppTheme } from '../theme'
 
 export default function RootLayout() {
   const t = useAppTheme()
+  usePushNotifications()
 
   const headerOptions = {
     headerStyle: { backgroundColor: t.colors.bgElevated },

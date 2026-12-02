@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons'
 import { useMemo, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { useAppTheme } from '../theme'
+import { markerLook } from './mapMarkerStyle'
 import { AppText } from './ui'
 import type { MapCanvasProps, MapCoordinate } from './MapCanvas.types'
 
@@ -23,7 +24,7 @@ interface Point {
   y: number
 }
 
-export function TrackingMap({ markers, route = [], height = 200, caption, onPick, accessibilityLabel }: TrackingMapProps) {
+export function TrackingMap({ markers, route = [], height, style, caption, focus, onPick, onExpand, bottomInset = 0, accessibilityLabel }: TrackingMapProps) {
   const t = useAppTheme()
   const [size, setSize] = useState({ width: 0, height: 0 })
 
@@ -85,11 +86,20 @@ export function TrackingMap({ markers, route = [], height = 200, caption, onPick
     })
   }
 
+  const liveCaption = caption?.startsWith('LIVE') ?? false
+  const captionDotColor = liveCaption
+    ? t.colors.success
+    : focus
+      ? t.colors.warning
+      : t.colors.textFaint
+
   return (
     <View
       style={[
         styles.canvas,
-        { height, backgroundColor: t.colors.surfaceAlt, borderRadius: t.radius.lg, borderColor: t.colors.border },
+        height != null ? { height, borderRadius: t.radius.lg } : styles.fill,
+        { backgroundColor: t.colors.surfaceAlt, borderColor: t.colors.border },
+        style,
       ]}
       onLayout={(event) => setSize({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
     >
@@ -134,23 +144,9 @@ export function TrackingMap({ markers, route = [], height = 200, caption, onPick
       {markers.map((marker) => {
         const point = project(marker.latitude, marker.longitude)
         if (!point) return null
-        const isUser = marker.kind === 'user'
-        const isRequester = marker.kind === 'requester'
-        const isHospital = marker.kind === 'hospital'
-        const color = isUser
-          ? t.colors.text
-          : isRequester
-            ? t.colors.secondary
-            : isHospital
-              ? t.colors.info
-              : t.colors.emergency
-        const filled = isUser || isRequester
-        const size = isUser ? 14 : 30
-        const icon: 'locate' | 'car-sport' | 'business' | 'medical' = isRequester
-          ? 'car-sport'
-          : isHospital
-            ? 'business'
-            : 'medical'
+        const look = markerLook(marker.kind, t.colors)
+        const outline = marker.kind === 'user'
+        const size = outline ? 14 : 30
         return (
           <View key={marker.id} style={[styles.markerWrap, { left: point.x, top: point.y }]}>
             <View
@@ -160,33 +156,24 @@ export function TrackingMap({ markers, route = [], height = 200, caption, onPick
                   width: size,
                   height: size,
                   borderRadius: size / 2,
-                  backgroundColor: filled ? color : t.colors.surface,
-                  borderColor: color,
-                  borderWidth: filled ? 0 : 2,
+                  backgroundColor: outline ? t.colors.surface : look.background,
+                  borderColor: look.background,
+                  borderWidth: outline ? 2 : 0,
                 },
               ]}
             >
-              {isUser ? null : <Ionicons name={icon} size={size * 0.5} color={filled ? t.colors.surface : color} />}
+              {outline ? null : (
+                <Ionicons name={look.icon} size={size * 0.5} color={look.foreground} />
+              )}
             </View>
-            {marker.label ? (
-              <View style={[styles.label, { backgroundColor: t.colors.bgElevated, borderRadius: t.radius.sm }]}>
-                <AppText variant="micro" numberOfLines={1}>
-                  {marker.label}
-                </AppText>
-              </View>
-            ) : null}
+            <View style={[styles.label, { backgroundColor: t.colors.bgElevated, borderRadius: t.radius.sm }]}>
+              <AppText variant="micro" numberOfLines={1}>
+                {marker.label ?? look.name}
+              </AppText>
+            </View>
           </View>
         )
       })}
-
-      {caption ? (
-        <View style={[styles.caption, { backgroundColor: t.colors.bgElevated, borderRadius: t.radius.pill }]}>
-          <View style={[styles.captionDot, { backgroundColor: t.colors.success }]} />
-          <AppText variant="micro" color="textMuted" numberOfLines={1}>
-            {caption}
-          </AppText>
-        </View>
-      ) : null}
 
       {onPick ? (
         <Pressable
@@ -199,12 +186,44 @@ export function TrackingMap({ markers, route = [], height = 200, caption, onPick
           }}
         />
       ) : null}
+
+      {onExpand ? (
+        <Pressable
+          onPress={onExpand}
+          accessibilityRole="button"
+          accessibilityLabel="Make the map bigger"
+          hitSlop={6}
+          style={[
+            styles.control,
+            styles.controlWide,
+            { bottom: 10 + bottomInset, backgroundColor: t.colors.bgElevated, borderColor: t.colors.border },
+          ]}
+        >
+          <Ionicons name="expand" size={20} color={t.colors.text} />
+          <AppText variant="label">Bigger</AppText>
+        </Pressable>
+      ) : null}
+
+      {caption ? (
+        <View
+          style={[
+            styles.caption,
+            { bottom: 10 + bottomInset, backgroundColor: t.colors.bgElevated, borderRadius: t.radius.pill },
+          ]}
+        >
+          <View style={[styles.captionDot, { backgroundColor: captionDotColor }]} />
+          <AppText variant="micro" color="textMuted" numberOfLines={1}>
+            {caption}
+          </AppText>
+        </View>
+      ) : null}
     </View>
   )
 }
 
 const styles = StyleSheet.create({
   canvas: { width: '100%', overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
+  fill: { flex: 1 },
   grid: { ...StyleSheet.absoluteFill },
   gridLine: { position: 'absolute', left: 0, right: 0, height: StyleSheet.hairlineWidth, opacity: 0.5 },
   gridLineV: { position: 'absolute', top: 0, bottom: 0, width: StyleSheet.hairlineWidth, opacity: 0.5 },
@@ -212,10 +231,23 @@ const styles = StyleSheet.create({
   markerWrap: { position: 'absolute', alignItems: 'center', transform: [{ translateX: -15 }, { translateY: -15 }] },
   marker: { alignItems: 'center', justifyContent: 'center' },
   label: { marginTop: 4, paddingHorizontal: 6, paddingVertical: 2, maxWidth: 120 },
+  control: {
+    position: 'absolute',
+    right: 10,
+    bottom: 10,
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 22,
+    borderWidth: 1,
+  },
+  controlWide: { flexDirection: 'row', gap: 6, width: 'auto', paddingHorizontal: 14 },
   caption: {
     position: 'absolute',
     left: 10,
     bottom: 10,
+    maxWidth: '62%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
